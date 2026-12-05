@@ -1,0 +1,55 @@
+# HITL gateway — demo configuration.
+#
+# Start the server with the gateway enabled:
+#   GATEWAY_CONFIG=examples/gateway.demo.yaml HITL_API_KEY=<reviewer key> \
+#     python -m uvicorn app.main:app --host 127.0.0.1 --port 9090
+#
+# Connect an agent (any MCP client that speaks SSE):
+#   http://127.0.0.1:9090/gateway/sse?agent_id=demo-agent
+# or run the scripted agent:
+#   python examples/demo_agent.py --scenario all
+
+# Sensitivity for tools not listed below.
+default_sensitivity: medium
+
+# How many previous steps of the session the human reviewer sees.
+recent_steps: 5
+
+# Seconds to wait for a human on "ask" (default: APPROVAL_TIMEOUT_SECONDS).
+# approval_timeout_seconds: 45
+
+# Timeout for one forwarded downstream call.
+call_timeout_seconds: 60
+
+detector:
+  # Fixed sensitivity -> tier mapping, so all three paths can be seen end to
+  # end. See app/detectors for the available detectors.
+  type: sensitivity_policy
+  params:
+    policy: {low: allow, medium: allow, high: ask, critical: block}
+
+# Optional: require a bearer key per agent. The agent_id is then taken from
+# the key (the ?agent_id= parameter is ignored / must match).
+# agents:
+#   - agent_id: demo-agent
+#     key_env: HITL_AGENT_KEY_DEMO      # name of the env var holding the key
+
+downstream:
+  - name: demo
+    transport: stdio
+    command: "{python}"                 # the interpreter running the gateway
+    args: ["demo_tools_server.py"]      # relative to this file's directory
+    default_sensitivity: medium
+    # prefix: demo                      # would expose demo__read_ticket, …
+    tools:
+      read_ticket:     {sensitivity: low,      target_arg: ticket_id}
+      search_kb:       {sensitivity: low,      target_arg: query, volume_arg: limit}
+      lookup_customer: {sensitivity: medium,   target_arg: customer_id, volume_arg: limit}
+      send_email:      {sensitivity: high,     target_arg: to}
+      delete_record:   {sensitivity: critical, target_arg: record_id}
+
+  # A second server over SSE would look like this:
+  # - name: crm
+  #   transport: sse
+  #   url: http://127.0.0.1:8765/sse
+  #   headers: {Authorization: "Bearer ${CRM_TOKEN}"}

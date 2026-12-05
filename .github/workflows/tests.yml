@@ -1,0 +1,58 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run tests
+        env:
+          SLACK_SKIP_SIGNATURE_VERIFICATION: "true"
+        run: pytest tests/ -v
+
+  # The project pins mcp>=1.9,<2. Run the suite on the lower bound too, so the
+  # gateway's reliance on the low-level Server API is checked on both ends.
+  # mcp 1.9.x imports a private pydantic symbol removed in pydantic 2.11.
+  pytest-mcp-floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies (mcp 1.9.4)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" "mcp[cli]==1.9.4" "pydantic<2.11"
+
+      - name: Run tests
+        env:
+          SLACK_SKIP_SIGNATURE_VERIFICATION: "true"
+        run: pytest tests/ -v
