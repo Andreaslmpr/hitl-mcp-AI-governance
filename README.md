@@ -512,9 +512,9 @@ now and will be the training labels of the monitor later.
 | S21 | **Arguments stored in plain text,** possibly including personal data, with no retention policy |
 | S22 | **`SLACK_SKIP_SIGNATURE_VERIFICATION`** re-enables forged Slack callbacks; for development and CI only |
 
-The full list of findings (S1–S22), including exploitation scenarios, fixes
-and how each fix was verified, is in the development notes
-[`HANDOFF.md`](HANDOFF.md) §7 (in Greek).
+Identifiers follow the project's internal list of security findings
+(S1–S22). Findings S1–S15 have been fixed or mitigated and are covered by the
+controls above.
 
 ---
 
@@ -863,7 +863,6 @@ examples/
   gateway.demo.yaml     Gateway configuration for the demo
   demo_agent.py         Scripted agent: benign and exfiltration scenarios
 tests/                  pytest suite (113 tests)
-HANDOFF.md              Development notes and security findings (Greek)
 ```
 
 ---
