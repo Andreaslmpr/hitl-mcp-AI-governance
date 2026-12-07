@@ -1014,6 +1014,6 @@ dashboard, τα κανάλια έγκρισης Slack και Telegram, η μηχ
 Διανέμεται με την άδεια **Apache License 2.0**· δείτε το [LICENSE](LICENSE).
 
 Η έκδοση του hackathon δημοσιεύτηκε με την άδεια MIT και τη σημείωση
-*"Copyright (c) 2026 Georgios Patsakas-Lampropoulos Andreas and contributors"*.
+*"Copyright (c) 2026 Lampropoulos Andreas and contributors"*.
 Η σημείωση αυτή εξακολουθεί να ισχύει για τον κώδικα που προέρχεται από εκείνη
 την έκδοση.

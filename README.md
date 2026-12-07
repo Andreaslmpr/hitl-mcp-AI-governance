@@ -974,5 +974,5 @@ approval channels described in [§8](#8-threat-model-and-security).
 Licensed under the **Apache License 2.0**; see [LICENSE](LICENSE).
 
 The hackathon version was released under the MIT License with the notice
-*"Copyright (c) 2026 Georgios Patsakas-Lampropoulos Andreas and contributors"*.
+*"Copyright (c) 2026 Lampropoulos Andreas and contributors"*.
 That notice continues to apply to the code that originates from that version.
