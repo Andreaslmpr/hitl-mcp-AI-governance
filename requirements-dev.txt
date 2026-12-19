@@ -1,0 +1,8 @@
+# One-command development install of both packages, from the repository root:
+#
+#     pip install -r requirements-dev.txt
+#
+# The decision engine is installed from this repository (it is not on PyPI),
+# then the gateway with its development extras.
+-e ./packages/hitl_engine
+-e .[dev]
