@@ -11,7 +11,7 @@ from hitl_engine.state import StateHandle
 class Accumulator(Protocol):
     """Accumulates per-step scores ``z`` into the statistic ``g``.
 
-    Planned implementations: CUSUM per session, with asymmetric decay after
+    Planned implementations: CUSUM per conversation, with asymmetric decay after
     high-sensitivity calls; after the thesis, CUSUM per task tree.
     """
 

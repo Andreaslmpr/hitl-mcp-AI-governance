@@ -19,7 +19,7 @@ from hitl_engine import Registry
 
 HOST_API = {
     "CONFIG_VERSION", "DEFAULT_TENANT", "SENSITIVITY_LEVELS", "ComponentConfig",
-    "ConfigError", "Decision", "Detector", "Engine", "EngineConfig", "EngineSession",
+    "ConfigError", "Decision", "Detector", "Engine", "EngineConfig", "EngineConversation",
     "ErrorHook", "InMemoryStateStore", "Outcome", "Registry", "Scope", "StateHandle",
     "StateKey", "StateKind", "StateStore", "ToolEvent", "ToolResult",
     "UnknownComponentError", "Verdict", "__version__", "available_detectors",
@@ -98,7 +98,7 @@ def test_detector_contract_is_backward_compatible() -> None:
 
     assert inspect.isabstract(hitl_engine.Detector)
     detector = OnlyEvaluate()  # a subclass implementing only evaluate() is complete
-    for hook in ("new_session_state", "open_state", "observe_outcome", "observe_result"):
+    for hook in ("new_conversation_state", "open_state", "observe_outcome", "observe_result"):
         assert callable(getattr(detector, hook))
 
 

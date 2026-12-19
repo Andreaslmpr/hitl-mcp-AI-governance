@@ -1,4 +1,4 @@
-"""StateStore, state keys and the per-session StateHandle."""
+"""StateStore, state keys and the per-conversation StateHandle."""
 
 from __future__ import annotations
 
@@ -12,22 +12,24 @@ T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _scope(
-    session: str = "s1", agent: str = "a", tenant: str = "t", task: str | None = None
+    conversation: str = "s1", agent: str = "a", tenant: str = "t", task: str | None = None
 ) -> Scope:
-    return Scope(agent_id=agent, session_id=session, started_at=T0, tenant_id=tenant, task_id=task)
+    return Scope(
+        agent_id=agent, conversation_id=conversation, started_at=T0, tenant_id=tenant, task_id=task
+    )
 
 
 def test_keys() -> None:
-    assert str(StateKey.session("t", "a", "s")) == "t/a/s"
+    assert str(StateKey.conversation("t", "a", "s")) == "t/a/s"
     assert str(StateKey.agent("t", "a")) == "t/a"
     assert str(StateKey.task("t", "k")) == "t/k"
-    assert StateKey.session("t", "a", "s").kind is StateKind.SESSION
+    assert StateKey.conversation("t", "a", "s").kind is StateKind.CONVERSATION
     # Same parts, different kind: different keys.
     assert StateKey.agent("t", "x") != StateKey.task("t", "x")
 
 
 def test_scope_defaults() -> None:
-    scope = Scope(agent_id="a", session_id="s", started_at=T0)
+    scope = Scope(agent_id="a", conversation_id="s", started_at=T0)
     assert scope.tenant_id == "default"
     assert scope.task_key is None
 
@@ -48,11 +50,11 @@ def test_handle_namespaces() -> None:
     store = InMemoryStateStore()
     first = StateHandle(store, _scope("s1", task="job"))
     second = StateHandle(store, _scope("s2", task="job"))
-    first.session["x"] = 1
+    first.conversation["x"] = 1
     first.agent["y"] = 2
     first.task["z"] = 3
-    assert second.session == {}  # own session namespace
-    assert second.agent == {"y": 2}  # shared across sessions of the agent
+    assert second.conversation == {}  # own conversation namespace
+    assert second.agent == {"y": 2}  # shared across conversations of the agent
     assert second.task == {"z": 3}  # shared across the task tree
 
 

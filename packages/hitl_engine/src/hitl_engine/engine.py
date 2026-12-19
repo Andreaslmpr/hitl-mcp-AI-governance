@@ -7,8 +7,9 @@ with ``z`` and ``g`` set to NaN. It never fails towards ``allow``.
 Exceptions in the feedback hooks are reported and swallowed.
 
 The engine is synchronous and does no I/O. A host that runs calls
-concurrently serialises the calls of one session itself (the gateway holds a
-per-session lock), so a detector sees each session's events in ``seq`` order.
+concurrently serialises the calls of one conversation itself (the gateway
+holds a lock per connection), so a detector sees each conversation's events
+in ``seq`` order.
 Errors are reported through ``on_error``; by default they are logged on the
 ``hitl_engine`` logger, and the host decides where that output goes.
 """
@@ -55,8 +56,8 @@ def fail_safe_verdict(exc: BaseException) -> Verdict:
 
 
 @dataclass(eq=False)
-class EngineSession:
-    """Engine-side state of one session, returned by :meth:`Engine.open_session`."""
+class EngineConversation:
+    """Engine-side state of one conversation, returned by :meth:`Engine.open_conversation`."""
 
     scope: Scope
     state: StateHandle
@@ -98,22 +99,22 @@ class Engine:
     def store(self) -> StateStore:
         return self._store
 
-    # ── Sessions ────────────────────────────────────────────────────────────
+    # ── Conversations ────────────────────────────────────────────────────────────
 
-    def open_session(self, scope: Scope) -> EngineSession:
+    def open_conversation(self, scope: Scope) -> EngineConversation:
         handle = StateHandle(self._store, scope)
-        return EngineSession(scope, handle, self._detector.open_state(handle))
+        return EngineConversation(scope, handle, self._detector.open_state(handle))
 
-    def close_session(self, session: EngineSession) -> None:
-        """Drop the session's own namespace; agent and task state are kept."""
-        self._store.delete(session.scope.session_key)
+    def close_conversation(self, conversation: EngineConversation) -> None:
+        """Drop the conversation's own namespace; agent and task state are kept."""
+        self._store.delete(conversation.scope.conversation_key)
 
     # ── Calls ───────────────────────────────────────────────────────────────
 
-    def evaluate(self, session: EngineSession, event: ToolEvent) -> Verdict:
+    def evaluate(self, conversation: EngineConversation, event: ToolEvent) -> Verdict:
         """Return the detector's verdict for *event*. Never raises: fails towards ``ask``."""
         try:
-            verdict = self._detector.evaluate(event, session.detector_state)
+            verdict = self._detector.evaluate(event, conversation.detector_state)
             if not isinstance(verdict, Verdict):
                 raise TypeError(f"detector returned {type(verdict).__name__}, not Verdict")
             return verdict
@@ -123,18 +124,20 @@ class Engine:
             return fail_safe_verdict(exc)
 
     def observe_outcome(
-        self, session: EngineSession, event: ToolEvent, verdict: Verdict, outcome: Outcome
+        self, conversation: EngineConversation, event: ToolEvent, verdict: Verdict, outcome: Outcome
     ) -> None:
         """Report what finally happened to a call. Never raises."""
         try:
-            self._detector.observe_outcome(event, verdict, outcome, session.detector_state)
+            self._detector.observe_outcome(event, verdict, outcome, conversation.detector_state)
         except Exception:
             self._report("observe_outcome", event)
 
-    def observe_result(self, session: EngineSession, event: ToolEvent, result: ToolResult) -> None:
+    def observe_result(
+        self, conversation: EngineConversation, event: ToolEvent, result: ToolResult
+    ) -> None:
         """Report what the downstream server returned for a forwarded call. Never raises."""
         try:
-            self._detector.observe_result(event, result, session.detector_state)
+            self._detector.observe_result(event, result, conversation.detector_state)
         except Exception:
             self._report("observe_result", event)
 

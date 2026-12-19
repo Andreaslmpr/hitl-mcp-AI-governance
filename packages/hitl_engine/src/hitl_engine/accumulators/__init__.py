@@ -1,6 +1,6 @@
-"""Accumulators: HOW suspicion builds up over a session.
+"""Accumulators: HOW suspicion builds up over a conversation.
 
-Planned: CUSUM per session with asymmetric decay; later CUSUM per task tree.
+Planned: CUSUM per conversation with asymmetric decay; later CUSUM per task tree.
 To add one, implement :class:`Accumulator` in a new module of this package
 and add the class to ``ACCUMULATORS`` below.
 """

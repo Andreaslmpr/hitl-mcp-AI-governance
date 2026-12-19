@@ -22,7 +22,7 @@ see [ARCHITECTURE.md](ARCHITECTURE.md).
 |---|---|---|
 | Markov profile, profile builder | `profile/` | `Profile` |
 | Signals: Markov, arguments, taint, tool-definition hash (pinning) | `signals/` | `Signal` |
-| CUSUM per session, asymmetric decay | `accumulators/` | `Accumulator` |
+| CUSUM per conversation, asymmetric decay | `accumulators/` | `Accumulator` |
 | Three tiers, fixed floor, taint floor | `policy/` | `Policy` |
 | `CusumDetector`, `StaticRule`, `TrustScore` | `detectors/` | `Detector` |
 | ACI, reviewer question budget, thresholds from optimal stopping | `calibration/` | `Calibrator` |
@@ -45,9 +45,9 @@ stays in the gateway, where the legacy approval tool uses it.
 - **Pure.** Standard library only, no I/O, no wall clock (use
   `event.timestamp`), no randomness without a seed taken from the
   configuration. The import-boundary test fails otherwise.
-- **State only through the `StateHandle`** (`state.session`, `state.agent`,
+- **State only through the `StateHandle`** (`state.conversation`, `state.agent`,
   `state.task`), never in module globals or on `self` when it belongs to a
-  session. Keep namespace values JSON-serialisable, so a shared store can
+  conversation. Keep namespace values JSON-serialisable, so a shared store can
   hold them.
 - **Observed data only.** Use the fields of `ToolEvent`; never anything the
   agent declares about itself.
@@ -155,7 +155,7 @@ class MyAccumulator:
     def reset(self, mode: str, state: StateHandle) -> None: ...        # e.g. "full", "partial"
 ```
 
-Keep `g` in `state.session` (per session) or `state.task` (per task tree).
+Keep `g` in `state.conversation` (per conversation) or `state.task` (per task tree).
 Register: `ACCUMULATORS` in `accumulators/__init__.py`.
 
 ### Policies: `policy/`, `Policy`

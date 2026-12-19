@@ -48,7 +48,7 @@ from hitl_engine import (
     Detector,
     Engine,
     EngineConfig,
-    EngineSession,
+    EngineConversation,
     Outcome,
     Scope,
     ToolEvent,
@@ -82,7 +82,7 @@ class GatewaySession:
     agent_id: str
     session_id: str
     started_at: datetime
-    engine_session: EngineSession | None = None
+    engine_conversation: EngineConversation | None = None
     recent: deque = field(default_factory=deque)
     seq: int = 0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -203,8 +203,8 @@ class GatewayRuntime:
             agent_id=agent_id,
             session_id=session_id,
             started_at=started,
-            engine_session=self.engine.open_session(
-                Scope(agent_id=agent_id, session_id=session_id, started_at=started)
+            engine_conversation=self.engine.open_conversation(
+                Scope(agent_id=agent_id, conversation_id=session_id, started_at=started)
             ),
             recent=deque(maxlen=self.config.recent_steps),
         )
@@ -214,8 +214,8 @@ class GatewayRuntime:
 
     def close_session(self, session: GatewaySession) -> None:
         self.sessions.pop(session.session_id, None)
-        if session.engine_session is not None:
-            self.engine.close_session(session.engine_session)
+        if session.engine_conversation is not None:
+            self.engine.close_conversation(session.engine_conversation)
         logger.info(
             "Gateway session %s closed (agent '%s', %d calls)",
             session.session_id,
@@ -232,20 +232,20 @@ class GatewayRuntime:
     def list_tools(self) -> list[types.Tool]:
         return self.downstream.tools()
 
-    def _engine_session(self, session: GatewaySession) -> EngineSession:
-        if session.engine_session is None:  # a GatewaySession built outside open_session()
-            session.engine_session = self.engine.open_session(
+    def _engine_conversation(self, session: GatewaySession) -> EngineConversation:
+        if session.engine_conversation is None:  # a GatewaySession built outside open_session()
+            session.engine_conversation = self.engine.open_conversation(
                 Scope(
                     agent_id=session.agent_id,
-                    session_id=session.session_id,
+                    conversation_id=session.session_id,
                     started_at=session.started_at,
                 )
             )
-        return session.engine_session
+        return session.engine_conversation
 
     def _evaluate(self, event: ToolEvent, session: GatewaySession) -> Verdict:
         # The engine never raises here: on a detector error it returns "ask".
-        return self.engine.evaluate(self._engine_session(session), event)
+        return self.engine.evaluate(self._engine_conversation(session), event)
 
     async def handle_call(
         self, session: GatewaySession, name: str, arguments: dict[str, Any]
@@ -259,7 +259,7 @@ class GatewayRuntime:
         async with session.lock:
             event = ToolEvent(
                 agent_id=session.agent_id,
-                session_id=session.session_id,
+                conversation_id=session.session_id,  # one conversation per SSE connection
                 seq=session.next_seq(),
                 tool_name=name,
                 arguments=arguments,
@@ -327,7 +327,7 @@ class GatewayRuntime:
         step["outcome"] = outcome.value
         async with session.lock:
             # Exceptions in the detector are reported and swallowed by the engine.
-            self.engine.observe_outcome(self._engine_session(session), event, verdict, outcome)
+            self.engine.observe_outcome(self._engine_conversation(session), event, verdict, outcome)
         fields: dict[str, Any] = {
             "outcome": outcome.value,
             "latency_ms": (time.perf_counter() - started) * 1000.0,

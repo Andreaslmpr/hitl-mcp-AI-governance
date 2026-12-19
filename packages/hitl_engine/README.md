@@ -16,10 +16,11 @@ one host; other gateways can embed the same engine through the same facade.
 
 ## Install
 
-The package is installed from this repository, together with the gateway:
+The package is installed from this repository, together with the gateway,
+with one command from the repository root:
 
 ```bash
-pip install -e packages/hitl_engine -e ".[dev]"
+pip install -r requirements-dev.txt
 ```
 
 On its own, with its development tools:
@@ -44,7 +45,7 @@ name from PyPI: it would not be this code.
   (name → class). The configuration selects components by name, so a new
   component is one registry entry plus one line of configuration.
 - **All state through a `StateStore`.** No globals. Keys carry the tenant
-  and, for task trees, the task: `tenant/agent/session`, `tenant/agent`,
+  and, for task trees, the task: `tenant/agent/conversation`, `tenant/agent`,
   `tenant/task`. In memory today; a shared store (e.g. Redis) implements the
   same protocol.
 - **All parameters in the configuration**, which carries a `version` so
@@ -62,25 +63,29 @@ engine = Engine.from_config(
     EngineConfig.from_dict({"version": 1, "detector": {"type": "sensitivity_policy"}})
 )
 
-session = engine.open_session(Scope(agent_id="agent-1", session_id="s-1", started_at=now))
+conv = engine.open_conversation(Scope(agent_id="agent-1", conversation_id="c-1", started_at=now))
 event = ToolEvent(
     agent_id="agent-1",
-    session_id="s-1",
+    conversation_id="c-1",
     seq=1,
     tool_name="send_email",
     arguments={"to": "x@example.com"},
     sensitivity="high",
-    timestamp=now,
+    timestamp=now,  # required: the engine never reads the clock
 )
-verdict = engine.evaluate(session, event)  # never raises; detector error → ask
+verdict = engine.evaluate(conv, event)  # never raises; detector error → ask
 ...  # act on verdict.decision
-engine.observe_outcome(session, event, verdict, Outcome.APPROVED)
-engine.close_session(session)
+engine.observe_outcome(conv, event, verdict, Outcome.APPROVED)
+engine.close_conversation(conv)
 ```
 
+Calls are grouped into **conversations**, identified by the caller
+(`conversation_id`); the MCP specification of 2026-07-28 has no protocol
+sessions. The HITL gateway uses one conversation per SSE connection.
+
 The engine is synchronous. A host that handles calls concurrently serialises
-the calls of one session (the gateway holds a per-session lock), so a
-detector sees each session's events in `seq` order. Errors inside the
+the calls of one conversation (the gateway holds a lock per connection), so a
+detector sees each conversation's events in `seq` order. Errors inside the
 detector are reported through the `on_error` hook (default: the
 `hitl_engine` logger) and never propagate to the host.
 
@@ -90,7 +95,7 @@ There are two audiences, and each has its own entry point:
 
 | Who | Import from | What |
 |---|---|---|
-| A **host** (gateway, replay tool) | `hitl_engine` | `Engine`, `EngineSession`, `EngineConfig`, `ComponentConfig`, `ConfigError`, `ToolEvent`, `ToolResult`, `Verdict`, `Decision`, `Outcome`, `Scope`, `StateStore`, `InMemoryStateStore`, `StateHandle`, `StateKey`, `Registry`, `Detector`, `build_detector`, `three_tier`, … |
+| A **host** (gateway, replay tool) | `hitl_engine` | `Engine`, `EngineConversation`, `EngineConfig`, `ComponentConfig`, `ConfigError`, `ToolEvent`, `ToolResult`, `Verdict`, `Decision`, `Outcome`, `Scope`, `StateStore`, `InMemoryStateStore`, `StateHandle`, `StateKey`, `Registry`, `Detector`, `build_detector`, `three_tier`, … |
 | A **component author** | the category's subpackage | its interface and its registry, e.g. `hitl_engine.signals.Signal` and `hitl_engine.signals.SIGNALS` |
 
 The exact lists are the `__all__` of `hitl_engine/__init__.py` and of each
@@ -115,7 +120,7 @@ src/hitl_engine/
   calibration/       HOW thresholds adapt                   (Calibrator)
   learning/          HOW the engine learns safely           (LabelPolicy, RetrainDecider, ProfileUpdater)
   explain/           WHAT the reviewer sees                 (Explainer)
-  replay/            re-running recorded sessions           (planned)
+  replay/            re-running recorded conversations         (planned)
   metrics/           evaluation metrics                     (planned)
   integrations/      adapters for other gateways            (planned)
 ```

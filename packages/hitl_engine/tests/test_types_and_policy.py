@@ -4,17 +4,26 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 
 from hitl_engine import Decision, ToolEvent, Verdict, three_tier
 from hitl_engine.detectors import SensitivityPolicyDetector
-from hitl_engine.types import EPOCH
+
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _event(sensitivity: str = "low", tool: str = "t") -> ToolEvent:
     return ToolEvent(
-        agent_id="a", session_id="s", seq=1, tool_name=tool, arguments={}, sensitivity=sensitivity
+        agent_id="a",
+        conversation_id="s",
+        seq=1,
+        tool_name=tool,
+        arguments={},
+        sensitivity=sensitivity,
+        timestamp=T0,
     )
 
 
@@ -23,9 +32,25 @@ def test_tool_event_has_no_agent_declared_fields() -> None:
     assert not names & {"intent", "priority", "context_message", "metadata_payload"}
 
 
-def test_default_timestamp_is_deterministic_not_wall_clock() -> None:
-    assert _event().timestamp == EPOCH
-    assert _event().timestamp == _event().timestamp
+def test_timestamp_is_required() -> None:
+    fields: dict[str, Any] = {
+        "agent_id": "a",
+        "conversation_id": "c",
+        "seq": 1,
+        "tool_name": "t",
+        "arguments": {},
+        "sensitivity": "low",
+    }
+    with pytest.raises(TypeError, match="timestamp"):
+        ToolEvent(**fields)
+    with pytest.raises(TypeError, match="timestamp must be a datetime"):
+        ToolEvent(**fields, timestamp=None)  # type: ignore[arg-type]
+    assert ToolEvent(**fields, timestamp=T0).timestamp == T0
+
+
+def test_conversation_not_session() -> None:
+    names = {f.name for f in dataclasses.fields(ToolEvent)}
+    assert "conversation_id" in names and "session_id" not in names
 
 
 def test_tool_event_is_immutable() -> None:

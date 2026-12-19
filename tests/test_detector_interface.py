@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 
 import pytest
 
@@ -17,9 +18,18 @@ from app.detectors import (
 from app.detectors.sensitivity_policy import SensitivityPolicyDetector
 
 
+T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
 def _event(sensitivity: str, tool: str = "t") -> ToolEvent:
     return ToolEvent(
-        agent_id="a", session_id="s", seq=1, tool_name=tool, arguments={}, sensitivity=sensitivity
+        agent_id="a",
+        conversation_id="s",
+        seq=1,
+        tool_name=tool,
+        arguments={},
+        sensitivity=sensitivity,
+        timestamp=T0,
     )
 
 

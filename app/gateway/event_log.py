@@ -26,7 +26,7 @@ class EventLog:
         """Insert the event at decision time; returns the row id."""
         async with self._session_factory() as db:
             row = AgentEvent(
-                session_id=event.session_id,
+                session_id=event.conversation_id,  # column name kept
                 seq=event.seq,
                 agent_id=event.agent_id,
                 downstream_server=event.downstream_server,

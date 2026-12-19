@@ -24,7 +24,7 @@ class LabelKind(str, Enum):
 class Label:
     """A label attached to one event. Provisional shape, completed with the learning step."""
 
-    session_id: str
+    conversation_id: str
     seq: int
     kind: LabelKind
     weight: float = 1.0

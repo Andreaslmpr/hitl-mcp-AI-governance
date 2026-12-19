@@ -25,7 +25,7 @@ from hitl_engine.config import (
     EngineConfig,
 )
 from hitl_engine.detectors import Detector, available_detectors, build_detector
-from hitl_engine.engine import Engine, EngineSession, ErrorHook
+from hitl_engine.engine import Engine, EngineConversation, ErrorHook
 from hitl_engine.policy import three_tier
 from hitl_engine.registry import Registry, UnknownComponentError
 from hitl_engine.state import (
@@ -58,7 +58,7 @@ __all__ = [
     "Detector",
     "Engine",
     "EngineConfig",
-    "EngineSession",
+    "EngineConversation",
     "ErrorHook",
     "InMemoryStateStore",
     "Outcome",

@@ -1,7 +1,7 @@
 """Detector interface (moved from ``app/detectors/base.py``).
 
 A detector sees one :class:`~hitl_engine.types.ToolEvent` at a time, built by
-the host from the call it actually intercepted, together with per-session
+the host from the call it actually intercepted, together with per-conversation
 state, and returns a :class:`~hitl_engine.types.Verdict` ``(decision, z, g)``:
 
 * ``z``: the per-step anomaly score (0 for detectors that do not score),
@@ -14,19 +14,19 @@ Design rules
   says about itself.
 * **Pure and synchronous.** No I/O, no wall clock: time comes from
   ``event.timestamp``. The same detector therefore produces the same verdicts
-  live and when a recorded session is replayed.
+  live and when a recorded conversation is replayed.
 * **Feedback through** :meth:`Detector.observe_outcome` (what finally happened
   to the call, including human decisions) and :meth:`Detector.observe_result`
   (what the downstream server returned).
 
 State
 -----
-At session start the engine calls :meth:`Detector.open_state` with a
+At conversation start the engine calls :meth:`Detector.open_state` with a
 :class:`~hitl_engine.state.StateHandle`; whatever it returns is the ``state``
-argument of every later call for that session. Detectors written for the
-engine return the handle itself and keep their data in its ``.session``,
+argument of every later call for that conversation. Detectors written for the
+engine return the handle itself and keep their data in its ``.conversation``,
 ``.agent`` and ``.task`` namespaces. The default delegates to
-:meth:`Detector.new_session_state`, so detectors written against the earlier
+:meth:`Detector.new_conversation_state`, so detectors written against the earlier
 contract keep working unchanged.
 """
 
@@ -49,11 +49,13 @@ class Detector(ABC):
     name: ClassVar[str] = "detector"
 
     def open_state(self, handle: StateHandle) -> Any:
-        """Return the state object for a new session (see the module docstring)."""
+        """Return the state object for a new conversation (see the module docstring)."""
         scope = handle.scope
-        return self.new_session_state(scope.agent_id, scope.session_id, scope.started_at)
+        return self.new_conversation_state(scope.agent_id, scope.conversation_id, scope.started_at)
 
-    def new_session_state(self, agent_id: str, session_id: str, started_at: datetime) -> Any:
+    def new_conversation_state(
+        self, agent_id: str, conversation_id: str, started_at: datetime
+    ) -> Any:
         """Return fresh mutable state for a new agent connection (default: none)."""
         return None
 
