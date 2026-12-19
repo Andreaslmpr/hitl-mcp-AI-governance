@@ -37,7 +37,7 @@ what counts as normal.
 
 > **Status (December 2026).** Research prototype developed for a BSc thesis in
 > Computer Science; not intended for production use.
-> **Implemented and tested (113 automated tests):** the gateway, the event log,
+> **Implemented and tested (115 automated tests):** the gateway, the event log,
 > the human-approval channels and their security hardening.
 > **Under development:** the thesis detectors, record and replay, threshold
 > selection, the learning loop and the evaluation.
@@ -389,17 +389,18 @@ attacker cannot shift the notion of "normal" through many small steps
 ```python
 class Detector(ABC):                                          # hitl_engine.Detector
     name: ClassVar[str]                                       # value of detector.type in gateway.yaml
-    def open_state(self, handle: StateHandle) -> Any: ...     # default: new_session_state(...)
-    def new_session_state(self, agent_id, session_id, started_at) -> Any: ...
+    def open_state(self, handle: StateHandle) -> Any: ...     # default: new_conversation_state(...)
+    def new_conversation_state(self, agent_id, conversation_id, started_at) -> Any: ...
     def evaluate(self, event: ToolEvent, state) -> Verdict: ...           # Verdict(decision, z, g, reason)
     def observe_outcome(self, event, verdict, outcome: Outcome, state) -> None: ...
     def observe_result(self, event, result: ToolResult, state) -> None: ...   # not called by the gateway yet
 ```
 
-`state` is whatever `open_state` returned for the session. Detectors written
+`state` is whatever `open_state` returned for the conversation (the engine's
+unit of grouping; the gateway uses one per SSE connection). Detectors written
 for the engine return the `StateHandle` and keep their data in its
-`.session`, `.agent` and `.task` namespaces (see
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#3-sessions-and-state)).
+`.conversation`, `.agent` and `.task` namespaces (see
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#3-conversations-and-state)).
 
 A `ToolEvent` deliberately has **no** field for anything the agent declares
 about itself (intent, priority, explanation); a test enforces this.
@@ -418,7 +419,7 @@ about itself (intent, priority, explanation); a test enforces this.
        def __init__(self, h0: float = 5.0, h1: float = 10.0):
            self.h0, self.h1 = h0, h1
 
-       def new_session_state(self, agent_id, session_id, started_at):
+       def new_conversation_state(self, agent_id, conversation_id, started_at):
            return {"g": 0.0}                     # mutable per-session state
 
        def evaluate(self, event: ToolEvent, state) -> Verdict:
@@ -548,7 +549,7 @@ Requirements: Python 3.11 or later. On Windows, use WSL.
 git clone https://github.com/Andreaslmpr/hitl-mcp-AI-governance.git
 cd hitl-mcp-AI-governance
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e packages/hitl_engine -e ".[dev]"     # the engine, then the gateway
+pip install -r requirements-dev.txt     # both packages: the engine, then the gateway
 
 # Minimal configuration: a reviewer key and the demo gateway
 cat > .env <<EOF
@@ -809,7 +810,7 @@ pytest packages/hitl_engine/tests -v   # decision engine
 The engine (`hitl-engine`) is installed from this repository with the command
 in [§9](#9-quick-start); it is not published on PyPI.
 
-**113 gateway tests**, all passing, at both ends of the supported range: `mcp` 1.30.0
+**115 gateway tests**, all passing, at both ends of the supported range: `mcp` 1.30.0
 and `mcp` 1.9.4 (the latter requires `pydantic<2.11`). The 17 tests of the
 hackathon version are kept unchanged. Coverage includes:
 
@@ -825,7 +826,7 @@ hackathon version are kept unchanged. Coverage includes:
 - Escaping in every reviewer interface, and the fencing of untrusted content
   in the auditor prompt.
 
-The engine has its own suite (91 tests): the code moved from the gateway,
+The engine has its own suite (92 tests): the code moved from the gateway,
 the public API, and an import-boundary test that fails if the engine imports
 anything outside the standard library or touches the clock, files or the
 network. `mypy --strict` and `ruff` are clean for the engine.
@@ -883,7 +884,7 @@ packages/
                           One interface and one registry per category
       replay/ metrics/ integrations/
                           Planned
-    tests/              Engine tests (91)
+    tests/              Engine tests (92)
 docs/
   ARCHITECTURE.md       Engine / gateway boundary, flow of a call, state keys
   EXTENDING.md          Where each feature goes and how to add one
@@ -911,7 +912,7 @@ examples/
   demo_tools_server.py  Demo downstream MCP server (5 synthetic tools)
   gateway.demo.yaml     Gateway configuration for the demo
   demo_agent.py         Scripted agent: benign and exfiltration scenarios
-tests/                  Gateway pytest suite (113 tests)
+tests/                  Gateway pytest suite (115 tests)
 ```
 
 ---

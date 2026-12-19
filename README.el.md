@@ -41,7 +41,7 @@
 
 > **Κατάσταση (Δεκέμβριος 2026).** Ερευνητικό πρωτότυπο διπλωματικής εργασίας
 > (BSc Πληροφορικής)· δεν προορίζεται για παραγωγική χρήση.
-> **Υλοποιημένα και ελεγμένα (113 αυτοματοποιημένα tests):** το gateway, το
+> **Υλοποιημένα και ελεγμένα (115 αυτοματοποιημένα tests):** το gateway, το
 > αρχείο συμβάντων, τα κανάλια ανθρώπινης έγκρισης και η θωράκιση ασφαλείας
 > τους.
 > **Υπό ανάπτυξη:** οι detectors της διπλωματικής, το record και replay, η
@@ -408,17 +408,18 @@ $$
 ```python
 class Detector(ABC):                                          # hitl_engine.Detector
     name: ClassVar[str]                                       # value of detector.type in gateway.yaml
-    def open_state(self, handle: StateHandle) -> Any: ...     # default: new_session_state(...)
-    def new_session_state(self, agent_id, session_id, started_at) -> Any: ...
+    def open_state(self, handle: StateHandle) -> Any: ...     # default: new_conversation_state(...)
+    def new_conversation_state(self, agent_id, conversation_id, started_at) -> Any: ...
     def evaluate(self, event: ToolEvent, state) -> Verdict: ...           # Verdict(decision, z, g, reason)
     def observe_outcome(self, event, verdict, outcome: Outcome, state) -> None: ...
     def observe_result(self, event, result: ToolResult, state) -> None: ...   # not called by the gateway yet
 ```
 
-Το `state` είναι ό,τι επέστρεψε το `open_state` για το session. Οι detectors
+Το `state` είναι ό,τι επέστρεψε το `open_state` για τη συνομιλία (conversation:
+η μονάδα ομαδοποίησης του engine· το gateway χρησιμοποιεί μία ανά σύνδεση SSE). Οι detectors
 που γράφονται για το engine επιστρέφουν το `StateHandle` και κρατούν τα
-δεδομένα τους στις όψεις `.session`, `.agent` και `.task` (βλ.
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#3-sessions-and-state)).
+δεδομένα τους στις όψεις `.conversation`, `.agent` και `.task` (βλ.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#3-conversations-and-state)).
 
 Το `ToolEvent` σκόπιμα **δεν** έχει κανένα πεδίο για όσα δηλώνει ο agent για
 τον εαυτό του (πρόθεση, προτεραιότητα, εξήγηση)· ένα test το επιβάλλει.
@@ -437,7 +438,7 @@ class Detector(ABC):                                          # hitl_engine.Dete
        def __init__(self, h0: float = 5.0, h1: float = 10.0):
            self.h0, self.h1 = h0, h1
 
-       def new_session_state(self, agent_id, session_id, started_at):
+       def new_conversation_state(self, agent_id, conversation_id, started_at):
            return {"g": 0.0}                     # mutable per-session state
 
        def evaluate(self, event: ToolEvent, state) -> Verdict:
@@ -574,7 +575,7 @@ interface και μητρώο· ο αναλυτικός οδηγός είναι 
 git clone https://github.com/Andreaslmpr/hitl-mcp-AI-governance.git
 cd hitl-mcp-AI-governance
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e packages/hitl_engine -e ".[dev]"     # πρώτα το engine, μετά το gateway
+pip install -r requirements-dev.txt     # και τα δύο πακέτα: πρώτα το engine, μετά το gateway
 
 # Ελάχιστες ρυθμίσεις: κλειδί reviewer και το demo gateway
 cat > .env <<EOF
@@ -839,7 +840,7 @@ pytest packages/hitl_engine/tests -v   # μηχανή απόφασης
 Το engine (`hitl-engine`) εγκαθίσταται από αυτό το repository με την εντολή
 της [§9](#9-γρήγορη-εκκίνηση)· δεν είναι δημοσιευμένο στο PyPI.
 
-**113 tests του gateway**, όλα επιτυχή, και στα δύο άκρα του υποστηριζόμενου εύρους:
+**115 tests του gateway**, όλα επιτυχή, και στα δύο άκρα του υποστηριζόμενου εύρους:
 `mcp` 1.30.0 και `mcp` 1.9.4 (το δεύτερο απαιτεί `pydantic<2.11`). Τα 17 tests
 της έκδοσης του hackathon διατηρούνται αμετάβλητα. Καλύπτουν, μεταξύ άλλων:
 
@@ -857,7 +858,7 @@ pytest packages/hitl_engine/tests -v   # μηχανή απόφασης
 - Το escaping σε κάθε διεπαφή reviewer και την οριοθέτηση του μη αξιόπιστου
   περιεχομένου στο prompt του auditor.
 
-Το engine έχει δική του σουίτα (91 tests): τον κώδικα που μεταφέρθηκε από το
+Το engine έχει δική του σουίτα (92 tests): τον κώδικα που μεταφέρθηκε από το
 gateway, το δημόσιο API, και ένα test ορίων που αποτυγχάνει αν το engine κάνει
 import οτιδήποτε εκτός της standard library ή αγγίξει το ρολόι, αρχεία ή το
 δίκτυο. Τα `mypy --strict` και `ruff` είναι καθαρά για το engine.
@@ -918,7 +919,7 @@ packages/
                           Ένα interface και ένα μητρώο ανά κατηγορία
       replay/ metrics/ integrations/
                           Προγραμματισμένα
-    tests/              Tests του engine (91)
+    tests/              Tests του engine (92)
 docs/
   ARCHITECTURE.md       Όρια engine / gateway, πορεία μιας κλήσης, κλειδιά κατάστασης
   EXTENDING.md          Πού μπαίνει κάθε feature και πώς προστίθεται
@@ -946,7 +947,7 @@ examples/
   demo_tools_server.py  Demo downstream MCP server (5 συνθετικά εργαλεία)
   gateway.demo.yaml     Ρυθμίσεις του gateway για το demo
   demo_agent.py         Scripted agent: κανονικά σενάρια και σενάριο εξαγωγής δεδομένων
-tests/                  Σουίτα pytest του gateway (113 tests)
+tests/                  Σουίτα pytest του gateway (115 tests)
 ```
 
 ---
