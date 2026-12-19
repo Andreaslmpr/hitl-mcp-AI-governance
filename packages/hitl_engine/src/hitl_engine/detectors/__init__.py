@@ -16,14 +16,21 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from hitl_engine.config import BuildContext
 from hitl_engine.detectors.base import Detector
+from hitl_engine.detectors.cusum import CusumDetector
 from hitl_engine.detectors.sensitivity_policy import SensitivityPolicyDetector
+from hitl_engine.detectors.static_rule import StaticRuleDetector
+from hitl_engine.detectors.trust_score import TrustScoreDetector
 from hitl_engine.registry import Registry
 
 DETECTORS: Registry[Detector] = Registry(
     "detector",
     [
         SensitivityPolicyDetector,
+        CusumDetector,
+        StaticRuleDetector,
+        TrustScoreDetector,
     ],
 )
 
@@ -33,16 +40,22 @@ def available_detectors() -> list[str]:
 
 
 def build_detector(
-    type_name: str, params: Mapping[str, Any] | None = None, base_dir: Path | None = None
+    type_name: str,
+    params: Mapping[str, Any] | None = None,
+    base_dir: Path | None = None,
+    context: BuildContext | None = None,
 ) -> Detector:
     """Instantiate the detector registered under *type_name*."""
-    return DETECTORS.get(type_name).from_params(params or {}, base_dir)
+    return DETECTORS.get(type_name).from_params(params or {}, base_dir, context)
 
 
 __all__ = [
     "DETECTORS",
+    "CusumDetector",
     "Detector",
     "SensitivityPolicyDetector",
+    "StaticRuleDetector",
+    "TrustScoreDetector",
     "available_detectors",
     "build_detector",
 ]

@@ -21,7 +21,7 @@ accepting every version listed in :data:`SUPPORTED_VERSIONS`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -139,3 +139,27 @@ class BuildContext:
             raise ConfigError(
                 f"secret {name!r} is required by the configuration but was not provided"
             ) from None
+
+
+#: Parameter names whose string value is a reference to a document the host
+#: loads (e.g. ``profile: profiles/demo.json``).
+DOCUMENT_KEYS: frozenset[str] = frozenset({"profile"})
+
+
+def resolve_documents(
+    params: Any, load: Callable[[str], Any], keys: frozenset[str] = DOCUMENT_KEYS
+) -> Any:
+    """Replace document references in nested *params* by what ``load(ref)`` returns.
+
+    The engine never reads files. A host (gateway, replay tool) calls this with
+    its own loader before building the engine, so a config may say
+    ``profile: profiles/demo.json`` and the detector receives the profile itself.
+    """
+    if isinstance(params, Mapping):
+        return {
+            k: (load(v) if k in keys and isinstance(v, str) else resolve_documents(v, load, keys))
+            for k, v in params.items()
+        }
+    if isinstance(params, (list, tuple)):
+        return [resolve_documents(v, load, keys) for v in params]
+    return params

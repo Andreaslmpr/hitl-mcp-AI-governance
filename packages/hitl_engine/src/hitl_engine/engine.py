@@ -19,12 +19,12 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hitl_engine.config import EngineConfig
+from hitl_engine.config import BuildContext, EngineConfig
 from hitl_engine.detectors import Detector, build_detector
 from hitl_engine.state import InMemoryStateStore, Scope, StateHandle, StateStore
 from hitl_engine.types import Decision, Outcome, ToolEvent, ToolResult, Verdict
@@ -86,9 +86,15 @@ class Engine:
         store: StateStore | None = None,
         base_dir: Path | None = None,
         on_error: ErrorHook | None = None,
+        context: BuildContext | None = None,
     ) -> Engine:
-        """Build the engine described by *config* (components looked up by name)."""
-        detector = build_detector(config.detector.type, config.detector.params, base_dir)
+        """Build the engine described by *config* (components looked up by name).
+
+        ``context`` carries secrets the host read (e.g. the taint key).
+        """
+        detector = build_detector(
+            config.detector.type, config.detector.params, base_dir, context or BuildContext()
+        )
         return cls(detector, store, on_error=on_error)
 
     @property
@@ -134,12 +140,27 @@ class Engine:
 
     def observe_result(
         self, conversation: EngineConversation, event: ToolEvent, result: ToolResult
-    ) -> None:
-        """Report what the downstream server returned for a forwarded call. Never raises."""
+    ) -> Mapping[str, Any] | None:
+        """Report what the downstream server returned for a forwarded call. Never raises.
+
+        Returns the detector's digest of the result (JSON-serialisable, no raw
+        values) for the host to record, or ``None``.
+        """
         try:
-            self._detector.observe_result(event, result, conversation.detector_state)
+            digest = self._detector.observe_result(event, result, conversation.detector_state)
+            return None if digest is None else dict(digest)
         except Exception:
             self._report("observe_result", event)
+            return None
+
+    def replay_result(
+        self, conversation: EngineConversation, event: ToolEvent, digest: Mapping[str, Any]
+    ) -> None:
+        """Apply a recorded result digest (replay). Never raises."""
+        try:
+            self._detector.replay_result(event, digest, conversation.detector_state)
+        except Exception:
+            self._report("replay_result", event)
 
     def _report(self, phase: str, event: ToolEvent) -> None:
         # A failing error hook must not turn the fail-safe into a failure.

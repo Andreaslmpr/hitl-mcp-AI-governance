@@ -187,29 +187,54 @@ class TaintSignal:
 
     # ── Results ─────────────────────────────────────────────────────────────
 
-    def observe_result(self, event: ToolEvent, result: ToolResult, state: StateHandle) -> None:
+    def digest_result(
+        self, event: ToolEvent, result: ToolResult, state: StateHandle
+    ) -> dict[str, Any]:
+        """What :meth:`observe_digest` needs from *result*: keyed hashes and flags only.
+
+        ``{"untrusted": bool, "hashes": {"<key_id>:<hex>": "<kind>"}, "truncated": bool}``
+        """
+        hashes: dict[str, str] = {}
+        truncated = False
+        if not result.is_error:
+            tenant = state.scope.tenant_id
+            for kind, value in self._candidates(_result_values(result), sensitive_only=True):
+                digest = self.digest(tenant, value)
+                if digest in hashes:
+                    continue
+                if len(hashes) >= self.max_hashes:
+                    truncated = True
+                    break
+                hashes[digest] = kind
+        return {
+            "untrusted": event.tool_name in self.untrusted_sources,
+            "hashes": hashes,
+            "truncated": truncated,
+        }
+
+    def observe_digest(
+        self, event: ToolEvent, digest: Mapping[str, Any], state: StateHandle
+    ) -> None:
+        """Add a result digest to the conversation's taint state (live or replay)."""
         mine = state.conversation.setdefault(self.name, {"untrusted_seen": False, "hashes": {}})
-        if event.tool_name in self.untrusted_sources:
+        if digest.get("untrusted"):
             mine["untrusted_seen"] = True
             mine.setdefault("untrusted_at", event.seq)
-        if result.is_error:
-            return
-        values = _result_values(result)
-        hashes: dict[str, Any] = mine["hashes"]
-        tenant = state.scope.tenant_id
-        for kind, value in self._candidates(values, sensitive_only=True):
-            if len(hashes) >= self.max_hashes:
+        stored: dict[str, Any] = mine["hashes"]
+        incoming: Mapping[str, Any] = digest.get("hashes") or {}
+        for value_hash, kind in incoming.items():
+            if value_hash in stored:
+                continue
+            if len(stored) >= self.max_hashes:
                 mine["truncated"] = True
                 break
-            hashes.setdefault(
-                self.digest(tenant, value),
-                {"seq": event.seq, "tool": event.tool_name, "kind": kind},
-            )
+            stored[value_hash] = {"seq": event.seq, "tool": event.tool_name, "kind": str(kind)}
+        if digest.get("truncated"):
+            mine["truncated"] = True
 
-    def result_digest(self, result: ToolResult, tenant_id: str) -> list[str]:
-        """The hashes :meth:`observe_result` would record (for the event log / replay)."""
-        candidates = self._candidates(_result_values(result), sensitive_only=True)
-        return sorted({self.digest(tenant_id, value) for _, value in candidates})
+    def observe_result(self, event: ToolEvent, result: ToolResult, state: StateHandle) -> None:
+        """Convenience: :meth:`digest_result` then :meth:`observe_digest`."""
+        self.observe_digest(event, self.digest_result(event, result, state), state)
 
     # ── Calls ───────────────────────────────────────────────────────────────
 

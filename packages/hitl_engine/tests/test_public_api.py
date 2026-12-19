@@ -23,7 +23,7 @@ HOST_API = {
     "ErrorHook", "Explanation", "InMemoryStateStore", "Outcome", "Registry", "Scope", "Secret",
     "SignalValue", "StateHandle", "StateKey", "StateKind", "StateStore", "ToolEvent", "ToolResult",
     "UnknownComponentError", "Verdict", "__version__", "available_detectors",
-    "build_detector", "three_tier",
+    "build_detector", "resolve_documents", "three_tier",
 }  # fmt: skip
 
 #: subpackage → (registries, interfaces, other exports)
@@ -55,7 +55,15 @@ CATEGORIES: dict[str, tuple[set[str], set[str], set[str]]] = {
     "detectors": (
         {"DETECTORS"},
         set(),
-        {"Detector", "SensitivityPolicyDetector", "available_detectors", "build_detector"},
+        {
+            "Detector",
+            "SensitivityPolicyDetector",
+            "CusumDetector",
+            "StaticRuleDetector",
+            "TrustScoreDetector",
+            "available_detectors",
+            "build_detector",
+        },
     ),
     "calibration": ({"CALIBRATORS"}, {"Calibrator"}, set()),
     "learning": (
@@ -65,7 +73,21 @@ CATEGORIES: dict[str, tuple[set[str], set[str], set[str]]] = {
     ),
     "explain": ({"EXPLAINERS"}, {"Explainer"}, {"Explanation", "SignalExplainer"}),
 }
-EMPTY_PACKAGES = ("replay", "metrics", "integrations")
+EMPTY_PACKAGES = ("integrations",)
+
+#: Packages without a registry or interface: their exact exports.
+PLAIN_PACKAGES: dict[str, set[str]] = {
+    "replay": {
+        "ENGINE_INPUTS_VERSION",
+        "SCHEMA_VERSION",
+        "EventRecord",
+        "ReplayStep",
+        "group_conversations",
+        "parse_jsonl",
+        "replay",
+    },
+    "metrics": {"ALARMS", "ConversationResult", "Metrics", "StepDecision", "compute_metrics"},
+}
 
 
 def _module(name: str) -> ModuleType:
@@ -87,6 +109,11 @@ def test_category_api(package: str) -> None:
         assert isinstance(getattr(module, name), Registry)
     for name in interfaces:
         assert getattr(getattr(module, name), "_is_protocol", False), f"{name} is not a Protocol"
+
+
+@pytest.mark.parametrize("package", sorted(PLAIN_PACKAGES))
+def test_plain_package_api(package: str) -> None:
+    assert set(_module(package).__all__) == PLAIN_PACKAGES[package]
 
 
 @pytest.mark.parametrize("package", EMPTY_PACKAGES)

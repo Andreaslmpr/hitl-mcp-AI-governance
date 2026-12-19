@@ -188,12 +188,16 @@ def test_hash_set_is_bounded(event: EventFactory, handle: HandleFactory) -> None
     assert len(h.conversation["taint"]["hashes"]) == 3 and h.conversation["taint"]["truncated"]
 
 
-def test_result_digest_matches_observed_hashes(event: EventFactory, handle: HandleFactory) -> None:
-    sig, h = taint(), handle()
-    sig.observe_result(event("lookup_customer", 1), result(CUSTOMERS), h)
-    assert sig.result_digest(result(CUSTOMERS), "default") == sorted(
-        h.conversation["taint"]["hashes"]
-    )
+def test_digest_replay_gives_the_same_state(event: EventFactory, handle: HandleFactory) -> None:
+    sig, live = taint(), handle()
+    ev = event("lookup_customer", 1)
+    digest = sig.digest_result(ev, result(CUSTOMERS), live)
+    sig.observe_digest(ev, digest, live)
+    assert set(digest) == {"untrusted", "hashes", "truncated"}
+    assert "customer001" not in json.dumps(digest) and "Maria" not in json.dumps(digest)
+    replayed = handle()
+    sig.observe_digest(ev, json.loads(json.dumps(digest)), replayed)
+    assert dict(replayed.conversation) == dict(live.conversation)
 
 
 def test_from_config_needs_the_secret() -> None:

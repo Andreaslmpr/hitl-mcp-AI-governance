@@ -25,6 +25,7 @@ from hitl_engine.config import (
     ConfigError,
     EngineConfig,
     Secret,
+    resolve_documents,
 )
 from hitl_engine.detectors import Detector, available_detectors, build_detector
 from hitl_engine.engine import Engine, EngineConversation, ErrorHook
@@ -83,5 +84,6 @@ __all__ = [
     "__version__",
     "available_detectors",
     "build_detector",
+    "resolve_documents",
     "three_tier",
 ]

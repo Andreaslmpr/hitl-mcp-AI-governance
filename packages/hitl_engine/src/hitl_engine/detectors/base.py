@@ -19,6 +19,15 @@ Design rules
   to the call, including human decisions) and :meth:`Detector.observe_result`
   (what the downstream server returned).
 
+Results and replay
+------------------
+Raw tool results are never stored. :meth:`Detector.observe_result` turns a
+result into a JSON-serialisable **digest** (:meth:`Detector.digest_result`:
+for example keyed hashes and flags) and applies it
+(:meth:`Detector.replay_result`). The host stores the digest; a replay feeds
+the stored digest to :meth:`Detector.replay_result`. Live and replay therefore
+run the same code after the digest is taken.
+
 State
 -----
 At conversation start the engine calls :meth:`Detector.open_state` with a
@@ -38,6 +47,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from hitl_engine.config import BuildContext
 from hitl_engine.state import StateHandle
 from hitl_engine.types import Outcome, ToolEvent, ToolResult, Verdict
 
@@ -69,16 +79,41 @@ class Detector(ABC):
         """Called once the call has finished. Default: ignore."""
         return None
 
-    def observe_result(self, event: ToolEvent, result: ToolResult, state: Any) -> None:
-        """Called with what the downstream server returned for a forwarded call. Default: ignore."""
+    def observe_result(
+        self, event: ToolEvent, result: ToolResult, state: Any
+    ) -> Mapping[str, Any] | None:
+        """Called with what the downstream server returned for a forwarded call.
+
+        Default: take the digest and apply it; returns the digest (``None`` if
+        the detector does not use results) for the host to store.
+        """
+        digest = self.digest_result(event, result, state)
+        if digest is not None:
+            self.replay_result(event, digest, state)
+        return digest
+
+    def digest_result(
+        self, event: ToolEvent, result: ToolResult, state: Any
+    ) -> Mapping[str, Any] | None:
+        """The JSON-serialisable part of *result* this detector needs. Default: none."""
+        return None
+
+    def replay_result(self, event: ToolEvent, digest: Mapping[str, Any], state: Any) -> None:
+        """Apply a digest taken by :meth:`digest_result` (live or from a recording)."""
         return None
 
     @classmethod
-    def from_params(cls, params: Mapping[str, Any], base_dir: Path | None = None) -> Detector:
+    def from_params(
+        cls,
+        params: Mapping[str, Any],
+        base_dir: Path | None = None,
+        context: BuildContext | None = None,
+    ) -> Detector:
         """Build the detector from ``detector.params`` in the config.
 
         ``base_dir`` is the directory of the host's config file. The engine
         never reads files; it is passed through for hosts that resolve
-        relative paths before handing data to a detector.
+        relative paths before handing data to a detector. ``context`` carries
+        secrets provided by the host.
         """
         return cls(**dict(params))

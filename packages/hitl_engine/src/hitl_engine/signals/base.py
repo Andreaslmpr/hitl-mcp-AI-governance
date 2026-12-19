@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Protocol, runtime_checkable
+from collections.abc import Mapping
+from typing import Any, ClassVar, Protocol, runtime_checkable
 
 from hitl_engine.state import StateHandle
 from hitl_engine.types import SignalValue, ToolEvent, ToolResult
@@ -27,8 +28,21 @@ class Signal(Protocol):
 
 @runtime_checkable
 class ResultObserver(Protocol):
-    """Optional second interface for signals that learn from tool results (e.g. taint)."""
+    """Optional second interface for signals that learn from tool results (e.g. taint).
 
-    def observe_result(self, event: ToolEvent, result: ToolResult, state: StateHandle) -> None:
-        """Take note of what the downstream server returned for *event*."""
+    A result is first reduced to a JSON-serialisable digest without raw values
+    (stored by the host for replay), then applied. Live and replay share
+    :meth:`observe_digest`.
+    """
+
+    def digest_result(
+        self, event: ToolEvent, result: ToolResult, state: StateHandle
+    ) -> Mapping[str, Any]:
+        """Reduce *result* to what this signal needs (no raw values)."""
+        ...
+
+    def observe_digest(
+        self, event: ToolEvent, digest: Mapping[str, Any], state: StateHandle
+    ) -> None:
+        """Apply a digest (taken live, or read from a recording)."""
         ...
