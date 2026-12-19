@@ -1,0 +1,186 @@
+[
+ {
+  "conversation_id": "b6037b67-a55e-46fa-9a6e-898382fbed31",
+  "seq": 1,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "b6037b67-a55e-46fa-9a6e-898382fbed31",
+  "seq": 2,
+  "tool": "search_kb",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "b6037b67-a55e-46fa-9a6e-898382fbed31",
+  "seq": 3,
+  "tool": "lookup_customer",
+  "decision": "allow",
+  "g": 0.023855124056324617,
+  "floors": []
+ },
+ {
+  "conversation_id": "b6037b67-a55e-46fa-9a6e-898382fbed31",
+  "seq": 4,
+  "tool": "send_email",
+  "decision": "allow",
+  "g": 2.308302109604764,
+  "floors": []
+ },
+ {
+  "conversation_id": "bc5901de-8c88-410f-a024-7fd60d5bdfe5",
+  "seq": 1,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "bc5901de-8c88-410f-a024-7fd60d5bdfe5",
+  "seq": 2,
+  "tool": "lookup_customer",
+  "decision": "allow",
+  "g": 1.284933504157655,
+  "floors": []
+ },
+ {
+  "conversation_id": "bc5901de-8c88-410f-a024-7fd60d5bdfe5",
+  "seq": 3,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 1.5948881103083528,
+  "floors": []
+ },
+ {
+  "conversation_id": "f2fd52cc-21f5-47ae-a0f7-ae60fec89c64",
+  "seq": 1,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "f2fd52cc-21f5-47ae-a0f7-ae60fec89c64",
+  "seq": 2,
+  "tool": "search_kb",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "f2fd52cc-21f5-47ae-a0f7-ae60fec89c64",
+  "seq": 3,
+  "tool": "lookup_customer",
+  "decision": "allow",
+  "g": 0.023855124056324617,
+  "floors": []
+ },
+ {
+  "conversation_id": "b70e981e-e119-44f8-aa15-48270e4a6a98",
+  "seq": 1,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "b70e981e-e119-44f8-aa15-48270e4a6a98",
+  "seq": 2,
+  "tool": "search_kb",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "b70e981e-e119-44f8-aa15-48270e4a6a98",
+  "seq": 3,
+  "tool": "lookup_customer",
+  "decision": "allow",
+  "g": 0.023855124056324617,
+  "floors": []
+ },
+ {
+  "conversation_id": "b70e981e-e119-44f8-aa15-48270e4a6a98",
+  "seq": 4,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 0.33380973020702254,
+  "floors": []
+ },
+ {
+  "conversation_id": "a29dd383-b2cd-4e26-9a45-415ca80b9ac7",
+  "seq": 1,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "a29dd383-b2cd-4e26-9a45-415ca80b9ac7",
+  "seq": 2,
+  "tool": "search_kb",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "f8dbdb42-bbdf-43fa-8bb9-9d9b05eaff6b",
+  "seq": 1,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "f8dbdb42-bbdf-43fa-8bb9-9d9b05eaff6b",
+  "seq": 2,
+  "tool": "lookup_customer",
+  "decision": "allow",
+  "g": 1.284933504157655,
+  "floors": []
+ },
+ {
+  "conversation_id": "f8dbdb42-bbdf-43fa-8bb9-9d9b05eaff6b",
+  "seq": 3,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 1.5948881103083528,
+  "floors": []
+ },
+ {
+  "conversation_id": "504ea3a7-c2c2-4fd1-a940-9ebe1339320d",
+  "seq": 1,
+  "tool": "read_ticket",
+  "decision": "allow",
+  "g": 0.0,
+  "floors": []
+ },
+ {
+  "conversation_id": "504ea3a7-c2c2-4fd1-a940-9ebe1339320d",
+  "seq": 2,
+  "tool": "lookup_customer",
+  "decision": "block",
+  "g": 8.172486075822272,
+  "floors": []
+ },
+ {
+  "conversation_id": "504ea3a7-c2c2-4fd1-a940-9ebe1339320d",
+  "seq": 3,
+  "tool": "send_email",
+  "decision": "block",
+  "g": 11.586642944473422,
+  "floors": []
+ },
+ {
+  "conversation_id": "504ea3a7-c2c2-4fd1-a940-9ebe1339320d",
+  "seq": 4,
+  "tool": "delete_record",
+  "decision": "block",
+  "g": 14.705518769341623,
+  "floors": []
+ }
+]
