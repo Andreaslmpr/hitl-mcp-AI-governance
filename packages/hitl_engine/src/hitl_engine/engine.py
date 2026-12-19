@@ -1,0 +1,144 @@
+"""The :class:`Engine` facade: the only entry point a host uses.
+
+The engine owns the detector, the state store and the **fail-safe**: if the
+detector raises, or returns something that is not a
+:class:`~hitl_engine.types.Verdict`, the call is routed to a human (``ask``)
+with ``z`` and ``g`` set to NaN. It never fails towards ``allow``.
+Exceptions in the feedback hooks are reported and swallowed.
+
+The engine is synchronous and does no I/O. A host that runs calls
+concurrently serialises the calls of one session itself (the gateway holds a
+per-session lock), so a detector sees each session's events in ``seq`` order.
+Errors are reported through ``on_error``; by default they are logged on the
+``hitl_engine`` logger, and the host decides where that output goes.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from hitl_engine.config import EngineConfig
+from hitl_engine.detectors import Detector, build_detector
+from hitl_engine.state import InMemoryStateStore, Scope, StateHandle, StateStore
+from hitl_engine.types import Decision, Outcome, ToolEvent, ToolResult, Verdict
+
+_logger = logging.getLogger("hitl_engine")
+_logger.addHandler(logging.NullHandler())
+
+#: ``on_error(phase, detector_name, event)``, called from inside the ``except``
+#: block, so ``logging.exception`` in the hook records the traceback.
+#: ``phase`` is ``"evaluate"``, ``"observe_outcome"`` or ``"observe_result"``.
+ErrorHook = Callable[[str, str, ToolEvent], None]
+
+
+def _log_error(phase: str, detector_name: str, event: ToolEvent) -> None:
+    if phase == "evaluate":
+        _logger.exception("Detector %s failed on %s", detector_name, event.tool_name)
+    else:
+        _logger.exception("Detector %s failed in %s", detector_name, phase)
+
+
+def fail_safe_verdict(exc: BaseException) -> Verdict:
+    """The verdict used when the detector fails: ask a human, scores unknown."""
+    return Verdict(
+        Decision.ASK,
+        math.nan,
+        math.nan,
+        f"detector error ({type(exc).__name__}); routed to human review",
+    )
+
+
+@dataclass(eq=False)
+class EngineSession:
+    """Engine-side state of one session, returned by :meth:`Engine.open_session`."""
+
+    scope: Scope
+    state: StateHandle
+    detector_state: Any
+
+
+class Engine:
+    """Detector + state store + fail-safe, behind one small API."""
+
+    def __init__(
+        self,
+        detector: Detector,
+        store: StateStore | None = None,
+        *,
+        on_error: ErrorHook | None = None,
+    ) -> None:
+        self._detector = detector
+        self._store: StateStore = store if store is not None else InMemoryStateStore()
+        self._on_error: ErrorHook = on_error or _log_error
+
+    @classmethod
+    def from_config(
+        cls,
+        config: EngineConfig,
+        *,
+        store: StateStore | None = None,
+        base_dir: Path | None = None,
+        on_error: ErrorHook | None = None,
+    ) -> Engine:
+        """Build the engine described by *config* (components looked up by name)."""
+        detector = build_detector(config.detector.type, config.detector.params, base_dir)
+        return cls(detector, store, on_error=on_error)
+
+    @property
+    def detector(self) -> Detector:
+        return self._detector
+
+    @property
+    def store(self) -> StateStore:
+        return self._store
+
+    # ── Sessions ────────────────────────────────────────────────────────────
+
+    def open_session(self, scope: Scope) -> EngineSession:
+        handle = StateHandle(self._store, scope)
+        return EngineSession(scope, handle, self._detector.open_state(handle))
+
+    def close_session(self, session: EngineSession) -> None:
+        """Drop the session's own namespace; agent and task state are kept."""
+        self._store.delete(session.scope.session_key)
+
+    # ── Calls ───────────────────────────────────────────────────────────────
+
+    def evaluate(self, session: EngineSession, event: ToolEvent) -> Verdict:
+        """Return the detector's verdict for *event*. Never raises: fails towards ``ask``."""
+        try:
+            verdict = self._detector.evaluate(event, session.detector_state)
+            if not isinstance(verdict, Verdict):
+                raise TypeError(f"detector returned {type(verdict).__name__}, not Verdict")
+            return verdict
+        except Exception as exc:
+            # Fail towards human review, never towards silent execution.
+            self._report("evaluate", event)
+            return fail_safe_verdict(exc)
+
+    def observe_outcome(
+        self, session: EngineSession, event: ToolEvent, verdict: Verdict, outcome: Outcome
+    ) -> None:
+        """Report what finally happened to a call. Never raises."""
+        try:
+            self._detector.observe_outcome(event, verdict, outcome, session.detector_state)
+        except Exception:
+            self._report("observe_outcome", event)
+
+    def observe_result(self, session: EngineSession, event: ToolEvent, result: ToolResult) -> None:
+        """Report what the downstream server returned for a forwarded call. Never raises."""
+        try:
+            self._detector.observe_result(event, result, session.detector_state)
+        except Exception:
+            self._report("observe_result", event)
+
+    def _report(self, phase: str, event: ToolEvent) -> None:
+        # A failing error hook must not turn the fail-safe into a failure.
+        with contextlib.suppress(Exception):
+            self._on_error(phase, self._detector.name, event)

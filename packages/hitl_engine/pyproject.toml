@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hitl-engine"
+version = "0.1.0"
+description = "Decision engine for human-in-the-loop runtime monitoring of LLM agent tool calls"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [{ name = "Lampropoulos Andreas" }]
+# Standard library only. Do not add runtime dependencies.
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2.0",
+    "mypy>=1.10",
+    "ruff>=0.5",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hitl_engine = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The engine is synchronous: keep the root project's asyncio plugin out.
+addopts = "--import-mode=importlib -p no:asyncio"
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src", "tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "ANN", "TID"]
+ignore = [
+    "UP042",   # keep (str, Enum): StrEnum changes str()/format() of moved enums
+    "ANN401",  # detector state is deliberately Any (part of the detector contract)
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"time".msg = "hitl_engine must not read the wall clock; use event.timestamp"
+"random".msg = "hitl_engine must be deterministic"
+"os".msg = "hitl_engine does no I/O"
