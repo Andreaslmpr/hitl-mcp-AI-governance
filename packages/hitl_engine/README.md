@@ -64,12 +64,16 @@ engine = Engine.from_config(
 
 session = engine.open_session(Scope(agent_id="agent-1", session_id="s-1", started_at=now))
 event = ToolEvent(
-    agent_id="agent-1", session_id="s-1", seq=1,
-    tool_name="send_email", arguments={"to": "x@example.com"},
-    sensitivity="high", timestamp=now,
+    agent_id="agent-1",
+    session_id="s-1",
+    seq=1,
+    tool_name="send_email",
+    arguments={"to": "x@example.com"},
+    sensitivity="high",
+    timestamp=now,
 )
-verdict = engine.evaluate(session, event)        # never raises; detector error → ask
-...                                              # act on verdict.decision
+verdict = engine.evaluate(session, event)  # never raises; detector error → ask
+...  # act on verdict.decision
 engine.observe_outcome(session, event, verdict, Outcome.APPROVED)
 engine.close_session(session)
 ```
