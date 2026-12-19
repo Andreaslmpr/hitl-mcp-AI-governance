@@ -254,7 +254,7 @@ CUSUM πάνω σε Markov προφίλ και τα baselines του, η επι�
 │           (εργαλείο, ορίσματα, server, ευαισθησία, target, volume)                 │
 │                        │                                                           │
 │                        ▼                                                           │
-│           Detector.evaluate(event, κατάσταση session)  →  (decision, z, g)         │
+│           hitl_engine: Engine.evaluate(event) → Detector → (decision, z, g)        │
 │                        │                                                           │
 │                        ▼                                                           │
 │           agent_events  (γραμμή κατά την απόφαση, συμπληρώνεται με το αποτέλεσμα)  │
@@ -275,6 +275,15 @@ CUSUM πάνω σε Markov προφίλ και τα baselines του, η επι�
  Legacy: το GET /sse εκθέτει το αρχικό εργαλείο `request_human_approval`, το οποίο
  ο agent καλεί εθελοντικά. Παραμένει για συμβατότητα· δεν αποτελεί όριο ασφαλείας.
 ```
+
+Η λογική απόφασης είναι ξεχωριστό πακέτο, το **`hitl_engine`**
+(`packages/hitl_engine/`): μια βιβλιοθήκη που χρησιμοποιεί μόνο τη standard
+library της Python και δεν κάνει I/O, και την οποία το gateway καλεί
+αποκλειστικά μέσω της πρόσοψης `Engine`. Η πρόσοψη κρατά τον detector, την
+κατάσταση ανά session και το fail-safe. Τα όρια, τα κλειδιά κατάστασης και η
+πορεία μιας κλήσης περιγράφονται στο [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)·
+το πού μπαίνει κάθε προγραμματισμένο feature, στο
+[docs/EXTENDING.md](docs/EXTENDING.md).
 
 ### Η πορεία μιας κλήσης εργαλείου
 
@@ -302,6 +311,7 @@ CUSUM πάνω σε Markov προφίλ και τα baselines του, η επι�
 | Το `session_id` το δημιουργεί το gateway | Ο client δεν μπορεί ούτε να επιλέξει ούτε να επαναχρησιμοποιήσει session |
 | Το `tools/call` καταχωρείται απευθείας στον πίνακα handlers του low-level server, σε ένα μόνο σημείο | Τα αποτελέσματα προωθούνται αναλλοίωτα σε όλο το εύρος `mcp>=1.9,<2`. Ο decorator του SDK κάνει validation στην είσοδο και θα απέρριπτε κλήσεις πριν προλάβει να τις καταγράψει το gateway. Ένα contract test αποτυγχάνει αν το SDK αλλάξει αυτή τη συμπεριφορά |
 | Οι detectors είναι καθαρές, συγχρονισμένες συναρτήσεις | Η λειτουργία σε πραγματικό χρόνο και το replay εκτός σύνδεσης δίνουν τις ίδιες αποφάσεις |
+| Η μηχανή απόφασης είναι ξεχωριστό πακέτο χωρίς εξαρτήσεις | Μπορεί να ενσωματωθεί σε άλλα gateways· ένα test επιβάλλει ότι δεν κάνει import τίποτα εκτός της standard library και δεν κάνει I/O |
 | Αποτυχία detector → ask | Τα σφάλματα οδηγούν σε ανθρώπινο έλεγχο, ποτέ σε σιωπηλή εκτέλεση |
 | Αποτυχία εκκίνησης του gateway → το `/gateway/*` επιστρέφει 503 | Ένα λάθος ρυθμισμένο gateway είναι μη διαθέσιμο, ποτέ παρακαμπτόμενο· το dashboard, το REST API και τα webhooks συνεχίζουν να λειτουργούν |
 
@@ -389,19 +399,26 @@ $$
 
 | Baseline | Ορισμός |
 |---|---|
-| **Στατικοί κανόνες** (η αρχική συμπεριφορά του hackathon) | Η αρχική μηχανή αποφάσεων, εφαρμοσμένη στο πραγματικό όνομα του εργαλείου και στα ορίσματα: τα μικρά refunds επιτρέπονται, όλα τα άλλα πηγαίνουν σε άνθρωπο, τίποτα δεν μπλοκάρεται |
+| **Στατικοί κανόνες** (η αρχική συμπεριφορά του hackathon) | Οι κανόνες της αρχικής μηχανής αποφάσεων, γραμμένοι εκ νέου ως detector του engine και εφαρμοσμένοι στο πραγματικό όνομα του εργαλείου και στα ορίσματα: τα μικρά refunds επιτρέπονται, όλα τα άλλα πηγαίνουν σε άνθρωπο, τίποτα δεν μπλοκάρεται |
 | **Βαθμός εμπιστοσύνης** (trust score) | Βαθμός ανά agent που ξεκινά από 50: +3 για κάθε ανθρώπινη έγκριση, −7 για κάθε ανθρώπινη απόρριψη, περιορισμένος στο [0, 100]· $g = 100 - \text{score}$ με τα ίδια δύο κατώφλια. Η μέτρηση κάθε κλήσης που επιτράπηκε αυτόματα (η αρχική συμπεριφορά) διατίθεται ως επιλογή, απενεργοποιημένη εξ ορισμού, γιατί κάνει την εμπιστοσύνη να κορεστεί μετά από λίγες κλήσεις |
 | **Secretary rule**, **Isolation Forest** | Επιπλέον baselines για την αξιολόγηση (G8) |
 
 ### Interface των detectors (υλοποιημένο)
 
 ```python
-class Detector(ABC):
+class Detector(ABC):                                          # hitl_engine.Detector
     name: ClassVar[str]                                       # value of detector.type in gateway.yaml
+    def open_state(self, handle: StateHandle) -> Any: ...     # default: new_session_state(...)
     def new_session_state(self, agent_id, session_id, started_at) -> Any: ...
     def evaluate(self, event: ToolEvent, state) -> Verdict: ...           # Verdict(decision, z, g, reason)
     def observe_outcome(self, event, verdict, outcome: Outcome, state) -> None: ...
+    def observe_result(self, event, result: ToolResult, state) -> None: ...   # not called by the gateway yet
 ```
+
+Το `state` είναι ό,τι επέστρεψε το `open_state` για το session. Οι detectors
+που γράφονται για το engine επιστρέφουν το `StateHandle` και κρατούν τα
+δεδομένα τους στις όψεις `.session`, `.agent` και `.task` (βλ.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#3-sessions-and-state)).
 
 Το `ToolEvent` σκόπιμα **δεν** έχει κανένα πεδίο για όσα δηλώνει ο agent για
 τον εαυτό του (πρόθεση, προτεραιότητα, εξήγηση)· ένα test το επιβάλλει.
@@ -409,10 +426,10 @@ class Detector(ABC):
 ### Υλοποίηση νέου detector
 
 1. Δημιουργήστε υποκλάση του `Detector`, για παράδειγμα στο
-   `app/detectors/my_detector.py`:
+   `packages/hitl_engine/src/hitl_engine/detectors/my_detector.py`:
 
    ```python
-   from app.detectors.base import Detector, Outcome, ToolEvent, Verdict, three_tier
+   from hitl_engine import Detector, Outcome, ToolEvent, Verdict, three_tier
 
    class MyDetector(Detector):
        name = "my_detector"                      # value of detector.type in gateway.yaml
@@ -433,7 +450,8 @@ class Detector(ABC):
                ...
    ```
 
-2. Καταχωρίστε την κλάση στο `_DETECTORS` του `app/detectors/__init__.py`.
+2. Καταχωρίστε την κλάση στο `DETECTORS` του
+   `packages/hitl_engine/src/hitl_engine/detectors/__init__.py`.
 3. Επιλέξτε τη στο `gateway.yaml`:
 
    ```yaml
@@ -450,10 +468,15 @@ class Detector(ABC):
 - Καθαρή, συγχρονισμένη συνάρτηση: χωρίς I/O και χωρίς ρολόι συστήματος. Ο
   χρόνος προέρχεται από το `event.timestamp`, ώστε η εκτέλεση σε πραγματικό
   χρόνο και το replay να συμφωνούν.
-- Αν ο detector πετάξει εξαίρεση, το gateway στέλνει την κλήση σε άνθρωπο και
-  καταγράφει `z = g = NULL`.
+- Αν ο detector πετάξει εξαίρεση, το engine στέλνει την κλήση σε άνθρωπο και
+  το gateway καταγράφει `z = g = NULL`.
 - Το `observe_outcome` καλείται ακριβώς μία φορά ανά κλήση, με το τελικό
   `Outcome`.
+
+Τα σήματα, τα προφίλ, οι accumulators, οι πολιτικές, η βαθμονόμηση, η μάθηση
+και οι εξηγήσεις προστίθενται με τον ίδιο τρόπο, το καθένα με δικό του
+interface και μητρώο· ο αναλυτικός οδηγός είναι στο
+[docs/EXTENDING.md](docs/EXTENDING.md).
 
 ---
 
@@ -551,7 +574,7 @@ class Detector(ABC):
 git clone https://github.com/Andreaslmpr/hitl-mcp-AI-governance.git
 cd hitl-mcp-AI-governance
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e packages/hitl_engine -e ".[dev]"     # πρώτα το engine, μετά το gateway
 
 # Ελάχιστες ρυθμίσεις: κλειδί reviewer και το demo gateway
 cat > .env <<EOF
@@ -809,10 +832,14 @@ session, το βήμα, το εργαλείο, τα ορίσματα, τις β�
 ## 14. Tests
 
 ```bash
-pytest tests/ -v
+pytest tests/ -v                       # gateway
+pytest packages/hitl_engine/tests -v   # μηχανή απόφασης
 ```
 
-**113 tests**, όλα επιτυχή, και στα δύο άκρα του υποστηριζόμενου εύρους:
+Το engine (`hitl-engine`) εγκαθίσταται από αυτό το repository με την εντολή
+της [§9](#9-γρήγορη-εκκίνηση)· δεν είναι δημοσιευμένο στο PyPI.
+
+**113 tests του gateway**, όλα επιτυχή, και στα δύο άκρα του υποστηριζόμενου εύρους:
 `mcp` 1.30.0 και `mcp` 1.9.4 (το δεύτερο απαιτεί `pydantic<2.11`). Τα 17 tests
 της έκδοσης του hackathon διατηρούνται αμετάβλητα. Καλύπτουν, μεταξύ άλλων:
 
@@ -830,8 +857,15 @@ pytest tests/ -v
 - Το escaping σε κάθε διεπαφή reviewer και την οριοθέτηση του μη αξιόπιστου
   περιεχομένου στο prompt του auditor.
 
-Το CI τρέχει τη σουίτα σε Python 3.11, 3.12 και 3.13 και, ξεχωριστά, με `mcp`
-1.9.4. Για το κατώτατο όριο τοπικά:
+Το engine έχει δική του σουίτα (91 tests): τον κώδικα που μεταφέρθηκε από το
+gateway, το δημόσιο API, και ένα test ορίων που αποτυγχάνει αν το engine κάνει
+import οτιδήποτε εκτός της standard library ή αγγίξει το ρολόι, αρχεία ή το
+δίκτυο. Τα `mypy --strict` και `ruff` είναι καθαρά για το engine.
+
+Το CI τρέχει και τις δύο σουίτες σε Python 3.11, 3.12 και 3.13, τη σουίτα του
+gateway ξεχωριστά με `mcp` 1.9.4, και το engine μόνο του (εγκατεστημένο χωρίς
+καμία εξάρτηση του gateway) με `mypy --strict` και `ruff`. Για το κατώτατο
+όριο τοπικά:
 
 ```bash
 pip install "mcp[cli]==1.9.4" "pydantic<2.11"
@@ -870,24 +904,40 @@ pytest tests/
 ## 16. Δομή του έργου
 
 ```
+packages/
+  hitl_engine/          Μηχανή απόφασης: αυτόνομη βιβλιοθήκη, μόνο standard library
+    src/hitl_engine/
+      engine.py           Πρόσοψη Engine: detector + αποθήκη κατάστασης + fail-safe
+      types.py            ToolEvent, Verdict, Decision, Outcome, ToolResult
+      config.py           EngineConfig (με έλεγχο και έκδοση)
+      state.py            StateStore, InMemoryStateStore, StateHandle
+      registry.py         Μητρώο όνομα → κλάση για κάθε κατηγορία
+      detectors/          Interface των detectors, sensitivity_policy
+      signals/ profile/ accumulators/ policy/
+      calibration/ learning/ explain/
+                          Ένα interface και ένα μητρώο ανά κατηγορία
+      replay/ metrics/ integrations/
+                          Προγραμματισμένα
+    tests/              Tests του engine (91)
+docs/
+  ARCHITECTURE.md       Όρια engine / gateway, πορεία μιας κλήσης, κλειδιά κατάστασης
+  EXTENDING.md          Πού μπαίνει κάθε feature και πώς προστίθεται
 app/
   main.py               Εφαρμογή FastAPI: endpoints gateway και legacy MCP, dashboard, lifespan
   gateway/              Διαφανές MCP gateway
     config.py             Μοντέλα και φόρτωση του gateway.yaml
     downstream.py         MCP client sessions, δρομολόγηση εργαλείων, έλεγχος συγκρούσεων
-    runtime.py            Λογική ανά κλήση: συμβάν → detector → allow / ask / block
+    runtime.py            Λογική ανά κλήση: συμβάν → Engine → allow / ask / block
     server.py             MCP server προς τον agent (η μοναδική εγγραφή στο request_handlers)
     transport.py          Endpoints SSE, ταυτότητα agent
     event_log.py          Αποθήκευση στο agent_events
     features.py           Εντοπισμός target / volume
-  detectors/            Interface και υλοποιήσεις detectors
-    base.py               ToolEvent, Verdict, Decision, Outcome, Detector
-    sensitivity_policy.py Σταθερή πολιτική: ευαισθησία → βαθμίδα
+  detectors/            Shims συμβατότητας (re-exports από το hitl_engine)
   approval.py           Κοινή ροή ανθρώπινης έγκρισης (ατομική, χωρίς races)
   auth.py               Κλειδιά API και ρόλοι
   auditor.py            Συμβουλευτική περίληψη blast radius από LLM
   mcp_tools.py          Legacy εργαλείο request_human_approval
-  decision_engine.py    Μηχανή κανόνων του hackathon (μελλοντικό στατικό baseline)
+  decision_engine.py    Μηχανή κανόνων του hackathon (legacy εργαλείο και /simulate)
   routers/              REST: αιτήματα, συμβάντα και κατάσταση gateway, webhooks Slack και Telegram
   slack.py, telegram.py Κανάλια ειδοποίησης
   models.py, database.py Μοντέλα SQLAlchemy (hitl_requests, agent_events)
@@ -896,7 +946,7 @@ examples/
   demo_tools_server.py  Demo downstream MCP server (5 συνθετικά εργαλεία)
   gateway.demo.yaml     Ρυθμίσεις του gateway για το demo
   demo_agent.py         Scripted agent: κανονικά σενάρια και σενάριο εξαγωγής δεδομένων
-tests/                  Σουίτα pytest (113 tests)
+tests/                  Σουίτα pytest του gateway (113 tests)
 ```
 
 ---
