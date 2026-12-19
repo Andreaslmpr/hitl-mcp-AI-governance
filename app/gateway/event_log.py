@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.detectors.base import ToolEvent, Verdict
+from hitl_engine import ToolEvent, Verdict
 from app.models import AgentEvent
 
 MAX_REASON_CHARS = 500

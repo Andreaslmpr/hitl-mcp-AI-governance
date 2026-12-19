@@ -1,13 +1,8 @@
-"""Detectors: score each observed tool call and decide allow / ask / block.
+"""Compatibility shim: detectors now live in the ``hitl_engine`` package.
 
-Select one in gateway.yaml::
-
-    detector:
-      type: sensitivity_policy      # see available_detectors()
-      params: {...}                 # passed to <Detector>.from_params
-
-To add a detector, subclass :class:`app.detectors.base.Detector`, give it a
-unique ``name`` and add it to ``_DETECTORS`` below.
+Kept so existing imports (``from app.detectors import ...``) keep working.
+New code imports from ``hitl_engine`` directly, and new detectors are added in
+``packages/hitl_engine/src/hitl_engine/detectors/`` (see docs/EXTENDING.md).
 """
 
 from __future__ import annotations
@@ -16,38 +11,28 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from app.detectors.base import (
+from hitl_engine import (
     SENSITIVITY_LEVELS,
     Decision,
     Detector,
     Outcome,
     ToolEvent,
     Verdict,
+    available_detectors,
     three_tier,
 )
-from app.detectors.sensitivity_policy import SensitivityPolicyDetector
-
-_DETECTORS: dict[str, type[Detector]] = {
-    cls.name: cls
-    for cls in (SensitivityPolicyDetector,)
-}
-
-
-def available_detectors() -> list[str]:
-    return sorted(_DETECTORS)
+from hitl_engine import build_detector as _build_detector
 
 
 def build_detector(
     type_name: str, params: Mapping[str, Any] | None = None, base_dir: Path | None = None
 ) -> Detector:
-    """Instantiate the detector registered under *type_name*."""
-    try:
-        cls = _DETECTORS[type_name]
-    except KeyError:
-        raise ValueError(
-            f"unknown detector type {type_name!r}; available: {available_detectors()}"
-        ) from None
-    return cls.from_params(params or {}, base_dir or Path.cwd())
+    """Instantiate the detector registered under *type_name*.
+
+    As before, ``base_dir`` defaults to the current directory here, at the
+    application edge; the engine itself never consults the file system.
+    """
+    return _build_detector(type_name, params, base_dir or Path.cwd())
 
 
 __all__ = [

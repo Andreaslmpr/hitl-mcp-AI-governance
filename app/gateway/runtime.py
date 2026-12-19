@@ -4,14 +4,18 @@ For every ``tools/call`` from the agent the gateway:
 
 1. builds a :class:`ToolEvent` from the *actual* call (tool, arguments,
    downstream server, configured sensitivity, extracted target/volume);
-2. asks the detector for a verdict and writes an ``agent_events`` row;
+2. asks the decision engine (:class:`hitl_engine.Engine`) for a verdict and
+   writes an ``agent_events`` row;
 3. acts on the decision —
    * **allow**: forward to the downstream server and return its result verbatim,
    * **ask**: create a human-approval request whose content the gateway
      generates itself (tool, arguments, score, recent steps), wait, and
      forward only if a human approves,
    * **block**: return a structured refusal without forwarding;
-4. reports the outcome to the detector and completes the event row.
+4. reports the outcome to the engine and completes the event row.
+
+The gateway talks to the engine only through the ``Engine`` facade, which
+also owns the fail-safe (a detector error routes the call to a human).
 
 Refusals are returned as ``isError=True`` results with a small JSON body
 (``status`` + ``message``). They deliberately do not include the detector's
@@ -38,10 +42,21 @@ from mcp import types
 from mcp.shared.exceptions import McpError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from hitl_engine import (
+    ComponentConfig,
+    Decision,
+    Detector,
+    Engine,
+    EngineConfig,
+    EngineSession,
+    Outcome,
+    Scope,
+    ToolEvent,
+    Verdict,
+)
+
 from app.approval import ApprovalOutcome, request_human_decision
 from app.config import settings
-from app.detectors import build_detector
-from app.detectors.base import Decision, Detector, Outcome, ToolEvent, Verdict
 from app.gateway.config import GatewayConfig, GatewayConfigError
 from app.gateway.downstream import DownstreamManager, ToolRoute
 from app.gateway.event_log import EventLog
@@ -67,7 +82,7 @@ class GatewaySession:
     agent_id: str
     session_id: str
     started_at: datetime
-    detector_state: Any = None
+    engine_session: EngineSession | None = None
     recent: deque = field(default_factory=deque)
     seq: int = 0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -109,9 +124,15 @@ class GatewayRuntime:
         downstream: DownstreamManager | None = None,
     ) -> None:
         self.config = config
-        self.detector = detector or build_detector(
-            config.detector.type, config.detector.params, config.base_dir
-        )
+        if detector is None:
+            engine_config = EngineConfig(
+                detector=ComponentConfig(config.detector.type, config.detector.params)
+            )
+            self.engine = Engine.from_config(
+                engine_config, base_dir=config.base_dir, on_error=self._detector_error
+            )
+        else:
+            self.engine = Engine(detector, on_error=self._detector_error)
         self.downstream = downstream or DownstreamManager(config)
         self.events = EventLog(session_factory)
         self._session_factory = session_factory
@@ -136,6 +157,18 @@ class GatewayRuntime:
 
     async def aclose(self) -> None:
         await self.downstream.aclose()
+
+    @property
+    def detector(self) -> Detector:
+        return self.engine.detector
+
+    @staticmethod
+    def _detector_error(phase: str, detector_name: str, event: ToolEvent) -> None:
+        """Engine error hook: called inside the ``except`` block, so the traceback is logged."""
+        if phase == "evaluate":
+            logger.exception("Detector %s failed on %s", detector_name, event.tool_name)
+        else:
+            logger.exception("Detector %s failed in %s", detector_name, phase)
 
     # ── Agent identity ───────────────────────────────────────────────────────
 
@@ -170,7 +203,9 @@ class GatewayRuntime:
             agent_id=agent_id,
             session_id=session_id,
             started_at=started,
-            detector_state=self.detector.new_session_state(agent_id, session_id, started),
+            engine_session=self.engine.open_session(
+                Scope(agent_id=agent_id, session_id=session_id, started_at=started)
+            ),
             recent=deque(maxlen=self.config.recent_steps),
         )
         self.sessions[session_id] = session
@@ -179,6 +214,8 @@ class GatewayRuntime:
 
     def close_session(self, session: GatewaySession) -> None:
         self.sessions.pop(session.session_id, None)
+        if session.engine_session is not None:
+            self.engine.close_session(session.engine_session)
         logger.info(
             "Gateway session %s closed (agent '%s', %d calls)",
             session.session_id,
@@ -195,21 +232,20 @@ class GatewayRuntime:
     def list_tools(self) -> list[types.Tool]:
         return self.downstream.tools()
 
-    def _evaluate(self, event: ToolEvent, session: GatewaySession) -> Verdict:
-        try:
-            verdict = self.detector.evaluate(event, session.detector_state)
-            if not isinstance(verdict, Verdict):
-                raise TypeError(f"detector returned {type(verdict).__name__}, not Verdict")
-            return verdict
-        except Exception as exc:
-            # Fail towards human review, never towards silent execution.
-            logger.exception("Detector %s failed on %s", self.detector.name, event.tool_name)
-            return Verdict(
-                Decision.ASK,
-                math.nan,
-                math.nan,
-                f"detector error ({type(exc).__name__}); routed to human review",
+    def _engine_session(self, session: GatewaySession) -> EngineSession:
+        if session.engine_session is None:  # a GatewaySession built outside open_session()
+            session.engine_session = self.engine.open_session(
+                Scope(
+                    agent_id=session.agent_id,
+                    session_id=session.session_id,
+                    started_at=session.started_at,
+                )
             )
+        return session.engine_session
+
+    def _evaluate(self, event: ToolEvent, session: GatewaySession) -> Verdict:
+        # The engine never raises here: on a detector error it returns "ask".
+        return self.engine.evaluate(self._engine_session(session), event)
 
     async def handle_call(
         self, session: GatewaySession, name: str, arguments: dict[str, Any]
@@ -290,10 +326,8 @@ class GatewayRuntime:
     ) -> None:
         step["outcome"] = outcome.value
         async with session.lock:
-            try:
-                self.detector.observe_outcome(event, verdict, outcome, session.detector_state)
-            except Exception:
-                logger.exception("Detector %s failed in observe_outcome", self.detector.name)
+            # Exceptions in the detector are reported and swallowed by the engine.
+            self.engine.observe_outcome(self._engine_session(session), event, verdict, outcome)
         fields: dict[str, Any] = {
             "outcome": outcome.value,
             "latency_ms": (time.perf_counter() - started) * 1000.0,
