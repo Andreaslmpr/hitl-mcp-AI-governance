@@ -283,7 +283,7 @@ library της Python και δεν κάνει I/O, και την οποία τ�
 κατάσταση ανά session και το fail-safe. Τα όρια, τα κλειδιά κατάστασης και η
 πορεία μιας κλήσης περιγράφονται στο [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)·
 το πού μπαίνει κάθε προγραμματισμένο feature, στο
-[docs/EXTENDING.md](docs/EXTENDING.md).
+[docs/ADDING_FEATURES.md](docs/ADDING_FEATURES.md).
 
 ### Η πορεία μιας κλήσης εργαλείου
 
@@ -477,7 +477,7 @@ class Detector(ABC):                                          # hitl_engine.Dete
 Τα σήματα, τα προφίλ, οι accumulators, οι πολιτικές, η βαθμονόμηση, η μάθηση
 και οι εξηγήσεις προστίθενται με τον ίδιο τρόπο, το καθένα με δικό του
 interface και μητρώο· ο αναλυτικός οδηγός είναι στο
-[docs/EXTENDING.md](docs/EXTENDING.md).
+[docs/ADDING_FEATURES.md](docs/ADDING_FEATURES.md).
 
 ---
 
@@ -922,7 +922,7 @@ packages/
     tests/              Tests του engine (92)
 docs/
   ARCHITECTURE.md       Όρια engine / gateway, πορεία μιας κλήσης, κλειδιά κατάστασης
-  EXTENDING.md          Πού μπαίνει κάθε feature και πώς προστίθεται
+  ADDING_FEATURES.md    Πώς προστίθεται ένα feature χωρίς να σπάσει κάτι
 app/
   main.py               Εφαρμογή FastAPI: endpoints gateway και legacy MCP, dashboard, lifespan
   gateway/              Διαφανές MCP gateway

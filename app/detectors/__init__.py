@@ -2,7 +2,7 @@
 
 Kept so existing imports (``from app.detectors import ...``) keep working.
 New code imports from ``hitl_engine`` directly, and new detectors are added in
-``packages/hitl_engine/src/hitl_engine/detectors/`` (see docs/EXTENDING.md).
+``packages/hitl_engine/src/hitl_engine/detectors/`` (see docs/ADDING_FEATURES.md).
 """
 
 from __future__ import annotations

@@ -270,7 +270,7 @@ library and performs no I/O, which the gateway calls only through its
 `Engine` facade. The facade owns the detector, the per-session state and the
 fail-safe. The boundary, the state keys and the flow of a call are described
 in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); where each planned feature
-goes is mapped in [docs/EXTENDING.md](docs/EXTENDING.md).
+goes is mapped in [docs/ADDING_FEATURES.md](docs/ADDING_FEATURES.md).
 
 ### Lifecycle of a tool call
 
@@ -455,7 +455,7 @@ about itself (intent, priority, explanation); a test enforces this.
 
 Signals, profiles, accumulators, policies, calibration, learning and
 explanations are added the same way, each with its own interface and
-registry; the step-by-step guide is [docs/EXTENDING.md](docs/EXTENDING.md).
+registry; the step-by-step guide is [docs/ADDING_FEATURES.md](docs/ADDING_FEATURES.md).
 
 ---
 
@@ -887,7 +887,7 @@ packages/
     tests/              Engine tests (92)
 docs/
   ARCHITECTURE.md       Engine / gateway boundary, flow of a call, state keys
-  EXTENDING.md          Where each feature goes and how to add one
+  ADDING_FEATURES.md    How to add a feature without breaking anything
 app/
   main.py               FastAPI app: gateway and legacy MCP endpoints, dashboard, lifespan
   gateway/              Transparent MCP gateway

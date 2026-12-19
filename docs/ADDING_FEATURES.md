@@ -1,4 +1,4 @@
-# Extending the engine
+# Adding features
 
 Every feature of the decision engine belongs to one **category**. Each
 category is a subpackage of `packages/hitl_engine/src/hitl_engine/` with one

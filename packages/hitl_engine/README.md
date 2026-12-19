@@ -131,7 +131,7 @@ Write a class that implements the category's interface in a new module of
 that subpackage, add it to the registry list in the subpackage's
 `__init__.py`, select it by name in the configuration and add its tests under
 `tests/`. The step-by-step guide for every category, and the map of which
-planned feature goes where, is in [docs/EXTENDING.md](../../docs/EXTENDING.md).
+planned feature goes where, is in [docs/ADDING_FEATURES.md](../../docs/ADDING_FEATURES.md).
 How the engine fits into the gateway is described in
 [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md).
 

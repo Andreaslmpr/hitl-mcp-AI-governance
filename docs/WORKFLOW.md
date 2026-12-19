@@ -7,7 +7,7 @@ agent ως τη στιγμή που γράφεται (ίσως) μια ετικ�
 
 Για τη γενική εικόνα (δύο πακέτα, interfaces, registries) δες
 [ARCHITECTURE.md](ARCHITECTURE.md). Για το πώς προστίθεται ένα συστατικό, δες
-[EXTENDING.md](EXTENDING.md).
+[ADDING_FEATURES.md](ADDING_FEATURES.md).
 
 > Συμβάσεις: `app/…` είναι το gateway (FastAPI, MCP, βάση). Το
 > `packages/hitl_engine/src/hitl_engine/…` γράφεται εδώ σύντομα `hitl_engine/…`

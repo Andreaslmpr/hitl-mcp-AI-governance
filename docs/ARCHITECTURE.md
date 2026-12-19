@@ -2,7 +2,7 @@
 
 This document describes how the repository is divided between the decision
 engine and the gateway, how a tool call flows through them, and where state
-lives. For where a new feature goes, see [EXTENDING.md](EXTENDING.md).
+lives. For where a new feature goes, see [ADDING_FEATURES.md](ADDING_FEATURES.md).
 
 ## 1. Two packages
 
