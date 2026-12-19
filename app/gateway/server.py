@@ -13,7 +13,7 @@ from typing import Any
 from mcp import types
 from mcp.server import Server
 
-from app.gateway.runtime import GatewayRuntime, GatewaySession
+from app.gateway.runtime import REQUEST_META, GatewayRuntime, GatewaySession
 
 CallToolHandler = Callable[[str, dict[str, Any]], Awaitable[types.CallToolResult]]
 
@@ -50,7 +50,12 @@ def install_call_tool_handler(server: Server, handler: CallToolHandler) -> None:
     """
 
     async def _handle_call_tool(request: types.CallToolRequest) -> types.ServerResult:
-        result = await handler(request.params.name, request.params.arguments or {})
+        meta = getattr(request.params, "meta", None)
+        token = REQUEST_META.set(meta.model_dump() if meta is not None else None)
+        try:
+            result = await handler(request.params.name, request.params.arguments or {})
+        finally:
+            REQUEST_META.reset(token)
         return types.ServerResult(result)
 
     server.request_handlers[types.CallToolRequest] = _handle_call_tool
@@ -62,6 +67,9 @@ def build_gateway_server(runtime: GatewayRuntime, session: GatewaySession) -> Se
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
+        # Re-checks the downstream definitions at most every pinning.recheck_minutes;
+        # the agent always gets the pinned definitions.
+        await runtime.downstream.recheck_if_due()
         return runtime.list_tools()
 
     async def call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:

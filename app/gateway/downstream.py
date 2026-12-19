@@ -12,13 +12,27 @@ added (invalidating learned profiles), and always prefixing would change the
 names the agent sees and thereby the behaviour being profiled. A server can
 opt in to a prefix (``prefix: crm`` → ``crm__read_ticket``) to resolve a
 collision explicitly.
+
+Tool pinning
+------------
+Every tool definition (name, description, input schema) is fingerprinted
+(``hitl_engine.signals.tool_fingerprint``) and **pinned** when first listed.
+The agent always sees the pinned definitions. The downstream servers are
+re-listed at most every ``pinning.recheck_minutes`` (default 5), not on every
+``tools/list``; a changed definition is logged and its current fingerprint is
+put on later ``ToolEvent``s of that tool, so the ``tool_pinning`` signal fires.
+If a server cannot be reached during a re-check, the pinned list is served.
+Tools that appear only after start-up are logged and not exposed until the
+gateway restarts.
 """
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import timedelta
@@ -27,6 +41,8 @@ from typing import Any
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.sse import sse_client
 from mcp.client.stdio import get_default_environment, stdio_client
+
+from hitl_engine.signals import tool_fingerprint
 
 from app.gateway.config import DownstreamServerConfig, GatewayConfig, GatewayConfigError
 
@@ -48,6 +64,14 @@ class ToolRoute:
     sensitivity: str
     target_arg: str | None = None
     volume_arg: str | None = None
+    #: True if gateway.yaml declares this tool's sensitivity explicitly.
+    sensitivity_declared: bool = True
+
+
+def route_fingerprint(route: ToolRoute) -> str:
+    """Fingerprint of the downstream definition (downstream name, description, schema)."""
+    tool = route.tool
+    return tool_fingerprint(route.downstream_name, tool.description, tool.inputSchema)
 
 
 async def _list_all_tools(session: ClientSession) -> list[types.Tool]:
@@ -67,12 +91,19 @@ async def _list_all_tools(session: ClientSession) -> list[types.Tool]:
 
 
 class DownstreamManager:
-    def __init__(self, config: GatewayConfig) -> None:
+    def __init__(
+        self, config: GatewayConfig, *, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         self._config = config
         self._servers: dict[str, DownstreamServerConfig] = {d.name: d for d in config.downstream}
         self._sessions: dict[str, ClientSession] = {}
-        self._routes: dict[str, ToolRoute] = {}
+        self._routes: dict[str, ToolRoute] = {}  # pinned routes, as served to agents
+        self._pinned: dict[str, str] = {}  # exposed name -> pinned fingerprint
+        self._current: dict[str, str] = {}  # exposed name -> latest fingerprint
         self._stack = AsyncExitStack()
+        self._clock = clock
+        self._last_check: float | None = None
+        self._recheck_lock = asyncio.Lock()
 
     # ── Lifecycle ────────────────────────────────────────────────────────────
 
@@ -119,10 +150,65 @@ class DownstreamManager:
     # ── Tool index ───────────────────────────────────────────────────────────
 
     async def refresh_tools(self) -> None:
+        """List every downstream server's tools; pin new ones, track changed ones."""
         listings: dict[str, list[types.Tool]] = {}
         for name, session in self._sessions.items():
             listings[name] = await _list_all_tools(session)
-        self._routes = self.build_routes(listings)
+        self.apply_listing(self.build_routes(listings))
+        self._last_check = self._clock()
+
+    def apply_listing(self, routes: dict[str, ToolRoute]) -> None:
+        first = not self._routes
+        for exposed, route in routes.items():
+            fingerprint = route_fingerprint(route)
+            if exposed not in self._routes:
+                if not first:
+                    logger.warning(
+                        "Downstream server '%s' now exposes a new tool '%s'; it is not "
+                        "offered to agents until the gateway restarts",
+                        route.server,
+                        exposed,
+                    )
+                    continue
+                self._routes[exposed] = route
+                self._pinned[exposed] = self._current[exposed] = fingerprint
+                if not route.sensitivity_declared:
+                    logger.warning(
+                        "Tool '%s' (server '%s') has no declared sensitivity in gateway.yaml; "
+                        "using the default '%s'",
+                        exposed,
+                        route.server,
+                        route.sensitivity,
+                    )
+                continue
+            if fingerprint != self._current.get(exposed):
+                logger.warning(
+                    "Tool definition of '%s' (server '%s') changed since it was pinned "
+                    "(%s → %s); agents keep seeing the pinned definition",
+                    exposed,
+                    route.server,
+                    self._pinned[exposed][:19],
+                    fingerprint[:19],
+                )
+                self._current[exposed] = fingerprint
+
+    async def recheck_if_due(self) -> None:
+        """Re-list the downstream tools if the last check is older than the interval."""
+        interval = self._config.pinning.recheck_minutes * 60.0
+        if self._last_check is not None and self._clock() - self._last_check < interval:
+            return
+        async with self._recheck_lock:
+            if self._last_check is not None and self._clock() - self._last_check < interval:
+                return
+            try:
+                await self.refresh_tools()
+            except Exception as exc:  # unreachable server, collision, …: keep the pins
+                logger.warning("Re-checking downstream tools failed (%s); serving pinned list", exc)
+                self._last_check = self._clock()
+
+    def fingerprints(self, exposed_name: str) -> tuple[str | None, str | None]:
+        """``(current, pinned)`` fingerprints of a tool."""
+        return self._current.get(exposed_name), self._pinned.get(exposed_name)
 
     def build_routes(self, listings: dict[str, Iterable[types.Tool]]) -> dict[str, ToolRoute]:
         routes: dict[str, ToolRoute] = {}
@@ -140,10 +226,9 @@ class DownstreamManager:
                         "in gateway.yaml to namespace its tools."
                     )
                 policy = server.tools.get(tool.name)
+                declared = policy.sensitivity if policy else None
                 sensitivity = (
-                    (policy.sensitivity if policy else None)
-                    or server.default_sensitivity
-                    or self._config.default_sensitivity
+                    declared or server.default_sensitivity or self._config.default_sensitivity
                 )
                 advertised = tool if exposed == tool.name else tool.model_copy(update={"name": exposed})
                 routes[exposed] = ToolRoute(
@@ -154,6 +239,7 @@ class DownstreamManager:
                     sensitivity=sensitivity,
                     target_arg=policy.target_arg if policy else None,
                     volume_arg=policy.volume_arg if policy else None,
+                    sensitivity_declared=declared is not None,
                 )
             missing = set(server.tools) - seen
             if missing:

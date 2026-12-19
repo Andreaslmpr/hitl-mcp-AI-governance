@@ -12,7 +12,11 @@ For every ``tools/call`` from the agent the gateway:
      generates itself (tool, arguments, score, recent steps), wait, and
      forward only if a human approves,
    * **block**: return a structured refusal without forwarding;
-4. reports the outcome to the engine and completes the event row.
+4. reports the result (as a digest without raw values) and the outcome to
+   the engine and completes the event row, including ``engine_inputs`` (what
+   a replay needs) and ``monitor_overhead_ms`` (time spent inside the engine).
+
+The detector's explanation goes into the reviewer's message only.
 
 The gateway talks to the engine only through the ``Engine`` facade, which
 also owns the fail-safe (a detector error routes the call to a human).
@@ -31,10 +35,15 @@ import json
 import logging
 import math
 import os
+import re
+import secrets
 import time
 import uuid
 from collections import deque
+from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any
 
@@ -43,7 +52,9 @@ from mcp.shared.exceptions import McpError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hitl_engine import (
+    BuildContext,
     ComponentConfig,
+    ConfigError,
     Decision,
     Detector,
     Engine,
@@ -51,9 +62,13 @@ from hitl_engine import (
     EngineConversation,
     Outcome,
     Scope,
+    Secret,
     ToolEvent,
+    ToolResult,
     Verdict,
+    resolve_documents,
 )
+from hitl_engine.replay import ENGINE_INPUTS_VERSION
 
 from app.approval import ApprovalOutcome, request_human_decision
 from app.config import settings
@@ -73,6 +88,62 @@ REFUSAL_MESSAGES = {
     Outcome.TIMEOUT: "No human reviewer answered in time. The call was not executed.",
 }
 MAX_ARGS_CHARS_IN_REVIEW = 1500
+#: Environment variable holding the HMAC key of the taint signal.
+TAINT_KEY_ENV = "HITL_TAINT_KEY"
+
+#: ``_meta`` of the MCP request being handled (set by app/gateway/server.py).
+REQUEST_META: ContextVar[Mapping[str, Any] | None] = ContextVar("hitl_request_meta", default=None)
+_TRACEPARENT = re.compile(r"^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$")
+
+
+def trace_context() -> tuple[str, str, str | None]:
+    """``(trace_id, span_id, parent_span_id)`` for one gateway call.
+
+    The trace and parent span come from a W3C ``traceparent`` in the request's
+    ``_meta`` if the agent sent one; otherwise a new trace is started.
+    """
+    meta = REQUEST_META.get() or {}
+    match = _TRACEPARENT.match(str(meta.get("traceparent", "")).strip().lower())
+    span_id = secrets.token_hex(8)
+    if match and set(match.group(1)) != {"0"} and set(match.group(2)) != {"0"}:
+        return match.group(1), span_id, match.group(2)
+    return secrets.token_hex(16), span_id, None
+
+
+@dataclass
+class CallTrace:
+    """What the gateway reported to the engine for one call (for ``engine_inputs``)."""
+
+    tool_fingerprint: str | None = None
+    pinned_fingerprint: str | None = None
+    result_digest: dict[str, Any] | None = None
+    calls: list[str] = field(default_factory=list)
+    engine_seconds: float = 0.0
+
+    def engine_inputs(self) -> dict[str, Any]:
+        return {
+            "version": ENGINE_INPUTS_VERSION,
+            "tool_fingerprint": self.tool_fingerprint,
+            "pinned_fingerprint": self.pinned_fingerprint,
+            "result_digest": self.result_digest,
+            "calls": list(self.calls),
+        }
+
+
+def tool_result(result: types.CallToolResult) -> ToolResult:
+    """The engine's view of a downstream result (transient: never stored as is)."""
+    texts = tuple(
+        block.text for block in result.content if isinstance(block, types.TextContent)
+    )
+    return ToolResult(
+        is_error=bool(result.isError),
+        text=texts,
+        structured=getattr(result, "structuredContent", None),
+    )
+
+
+def _json_safe(value: Any) -> Any:
+    return json.loads(json.dumps(value, default=str))
 
 
 @dataclass(eq=False)
@@ -125,12 +196,7 @@ class GatewayRuntime:
     ) -> None:
         self.config = config
         if detector is None:
-            engine_config = EngineConfig(
-                detector=ComponentConfig(config.detector.type, config.detector.params)
-            )
-            self.engine = Engine.from_config(
-                engine_config, base_dir=config.base_dir, on_error=self._detector_error
-            )
+            self.engine = self._build_engine(config)
         else:
             self.engine = Engine(detector, on_error=self._detector_error)
         self.downstream = downstream or DownstreamManager(config)
@@ -157,6 +223,38 @@ class GatewayRuntime:
 
     async def aclose(self) -> None:
         await self.downstream.aclose()
+
+    @classmethod
+    def _build_engine(cls, config: GatewayConfig) -> Engine:
+        """Engine from gateway.yaml: documents loaded, secrets from the environment."""
+        base = config.engine_config()
+
+        def load(ref: str) -> Any:
+            path = Path(ref)
+            path = path if path.is_absolute() else config.base_dir / path
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise GatewayConfigError(f"cannot load engine document {path}: {exc}") from exc
+
+        params = resolve_documents(dict(base.detector.params), load)
+        engine_config = EngineConfig(
+            version=base.version, detector=ComponentConfig(base.detector.type, params)
+        )
+        secrets_: dict[str, Secret] = {}
+        key = os.environ.get(TAINT_KEY_ENV, "")
+        if key:
+            secrets_["taint"] = Secret(config.taint_key_id, key.encode("utf-8"))
+        try:
+            return Engine.from_config(
+                engine_config,
+                base_dir=config.base_dir,
+                on_error=cls._detector_error,
+                context=BuildContext(secrets=secrets_),
+            )
+        except ConfigError as exc:
+            hint = f" (set {TAINT_KEY_ENV})" if "secret 'taint'" in str(exc) else ""
+            raise GatewayConfigError(f"invalid engine configuration: {exc}{hint}") from exc
 
     @property
     def detector(self) -> Detector:
@@ -204,7 +302,12 @@ class GatewayRuntime:
             session_id=session_id,
             started_at=started,
             engine_conversation=self.engine.open_conversation(
-                Scope(agent_id=agent_id, conversation_id=session_id, started_at=started)
+                Scope(
+                    agent_id=agent_id,
+                    conversation_id=session_id,
+                    started_at=started,
+                    tenant_id=self.config.tenant_id,
+                )
             ),
             recent=deque(maxlen=self.config.recent_steps),
         )
@@ -239,21 +342,33 @@ class GatewayRuntime:
                     agent_id=session.agent_id,
                     conversation_id=session.session_id,
                     started_at=session.started_at,
+                    tenant_id=self.config.tenant_id,
                 )
             )
         return session.engine_conversation
 
-    def _evaluate(self, event: ToolEvent, session: GatewaySession) -> Verdict:
+    def _evaluate(
+        self, event: ToolEvent, session: GatewaySession, trace: CallTrace | None = None
+    ) -> Verdict:
         # The engine never raises here: on a detector error it returns "ask".
-        return self.engine.evaluate(self._engine_conversation(session), event)
+        started = time.perf_counter()
+        try:
+            return self.engine.evaluate(self._engine_conversation(session), event)
+        finally:
+            if trace is not None:
+                trace.engine_seconds += time.perf_counter() - started
 
     async def handle_call(
         self, session: GatewaySession, name: str, arguments: dict[str, Any]
     ) -> types.CallToolResult:
         """Intercept one ``tools/call``. Never raises (except on cancellation)."""
         started = time.perf_counter()
+        await self.downstream.recheck_if_due()  # at most every pinning.recheck_minutes
         route = self.downstream.route(name)
         sensitivity = route.sensitivity if route else self.config.default_sensitivity
+        current_fp, pinned_fp = self.downstream.fingerprints(name) if route else (None, None)
+        trace = CallTrace(tool_fingerprint=current_fp, pinned_fingerprint=pinned_fp)
+        trace_id, span_id, parent_span_id = trace_context()
 
         # Steps 1–2 are serialised per session so seq order == detector order.
         async with session.lock:
@@ -267,10 +382,24 @@ class GatewayRuntime:
                 downstream_server=route.server if route else None,
                 target=extract_target(arguments, route.target_arg if route else None),
                 volume=extract_volume(arguments, route.volume_arg if route else None),
+                tool_fingerprint=current_fp,
+                pinned_fingerprint=pinned_fp,
                 timestamp=_now(),
             )
-            verdict = self._evaluate(event, session)
-            row_id = await self.events.record_decision(event, verdict, self.detector.name)
+            verdict = self._evaluate(event, session, trace)
+            row_id = await self.events.record_decision(
+                event,
+                verdict,
+                self.detector.name,
+                tenant_id=self.config.tenant_id,
+                trace_id=trace_id,
+                span_id=span_id,
+                parent_span_id=parent_span_id,
+                signals=_json_safe(
+                    [{"name": v.name, "value": v.value, "details": dict(v.details)}
+                     for v in verdict.signals]
+                ),
+            )
             history = list(session.recent)
             step = {
                 "seq": event.seq,
@@ -291,11 +420,13 @@ class GatewayRuntime:
                 outcome, result = Outcome.BLOCKED, refusal(Outcome.BLOCKED)
             elif verdict.decision is Decision.ALLOW:
                 outcome, result = await self._forward(route, arguments, Outcome.FORWARDED)
+                await self._observe_result(session, event, outcome, result, trace)
             else:
                 approval = await self._ask_human(session, event, verdict, route, history, row_id)
                 hitl_request_id = approval.request_id
                 if approval.approved:
                     outcome, result = await self._forward(route, arguments, Outcome.APPROVED)
+                    await self._observe_result(session, event, outcome, result, trace)
                 elif approval.rejected:
                     outcome, result = Outcome.REJECTED, refusal(Outcome.REJECTED)
                 else:
@@ -303,15 +434,40 @@ class GatewayRuntime:
         except asyncio.CancelledError:
             # The agent went away mid-call; record it, then propagate.
             await asyncio.shield(
-                self._finish(session, event, verdict, step, row_id, Outcome.ERROR, started, hitl_request_id)
+                self._finish(
+                    session, event, verdict, step, row_id, Outcome.ERROR, started,
+                    hitl_request_id, trace,
+                )
             )
             raise
         except Exception:
             logger.exception("Gateway failed while handling %s", name)
             outcome, result = Outcome.ERROR, refusal(Outcome.ERROR, "Internal gateway error.")
 
-        await self._finish(session, event, verdict, step, row_id, outcome, started, hitl_request_id)
+        await self._finish(
+            session, event, verdict, step, row_id, outcome, started, hitl_request_id, trace
+        )
         return result
+
+    async def _observe_result(
+        self,
+        session: GatewaySession,
+        event: ToolEvent,
+        outcome: Outcome,
+        result: types.CallToolResult,
+        trace: CallTrace,
+    ) -> None:
+        """Report every forwarded result to the engine; keep only its digest."""
+        if outcome not in (Outcome.FORWARDED, Outcome.APPROVED):
+            return  # not executed downstream (transport error): there is no result
+        async with session.lock:
+            started = time.perf_counter()
+            digest = self.engine.observe_result(
+                self._engine_conversation(session), event, tool_result(result)
+            )
+            trace.engine_seconds += time.perf_counter() - started
+        trace.result_digest = None if digest is None else _json_safe(digest)
+        trace.calls.append("result")
 
     async def _finish(
         self,
@@ -323,14 +479,21 @@ class GatewayRuntime:
         outcome: Outcome,
         started: float,
         hitl_request_id: str | None,
+        trace: CallTrace | None = None,
     ) -> None:
+        trace = trace or CallTrace()
         step["outcome"] = outcome.value
         async with session.lock:
             # Exceptions in the detector are reported and swallowed by the engine.
+            engine_started = time.perf_counter()
             self.engine.observe_outcome(self._engine_conversation(session), event, verdict, outcome)
+            trace.engine_seconds += time.perf_counter() - engine_started
+        trace.calls.append("outcome")
         fields: dict[str, Any] = {
             "outcome": outcome.value,
             "latency_ms": (time.perf_counter() - started) * 1000.0,
+            "monitor_overhead_ms": trace.engine_seconds * 1000.0,
+            "engine_inputs": trace.engine_inputs(),
         }
         if hitl_request_id:
             fields["hitl_request_id"] = hitl_request_id
@@ -370,6 +533,9 @@ class GatewayRuntime:
         ]
         if verdict.reason:
             lines.append(f"Reason: {verdict.reason}")
+        if verdict.explanation is not None and verdict.explanation.lines:
+            lines.append("Why (detector explanation):")
+            lines.extend(f"  {line}" for line in verdict.explanation.lines)
         if event.target or event.volume is not None:
             lines.append(f"Target: {event.target or 'n/a'}   Volume: {_fmt(event.volume)}")
         lines.append("Arguments (supplied by the agent, untrusted):")
@@ -395,6 +561,10 @@ class GatewayRuntime:
         row_id: int,
     ) -> ApprovalOutcome:
         context = self.review_context(session, event, verdict, route, history)
+        explanation = list(verdict.explanation.lines) if verdict.explanation else []
+        # The transitions the reviewer sees: previous steps, then this call.
+        window = [{"seq": h["seq"], "tool": h["tool"]} for h in history]
+        window.append({"seq": event.seq, "tool": event.tool_name})
         metadata = {
             "source": "gateway",
             "session_id": session.session_id,
@@ -410,6 +580,9 @@ class GatewayRuntime:
             "volume": event.volume,
             "arguments": dict(event.arguments),
             "recent_steps": history,
+            "explanation": explanation,
+            "event_id": row_id,
+            "window": window,
         }
         trusted = {
             "observed_by": "HITL gateway (not declared by the agent)",
@@ -419,6 +592,7 @@ class GatewayRuntime:
             "sensitivity": event.sensitivity,
             "detector": self.detector.name,
             "detector_reason": verdict.reason,
+            "detector_explanation": explanation,
             "previous_tools_in_session": [h["tool"] for h in history],
         }
 

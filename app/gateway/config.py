@@ -1,5 +1,10 @@
 """gateway.yaml: downstream servers, tool sensitivity, detector and agent keys.
 
+The decision engine is configured either with the original ``detector:``
+block or with an ``engine:`` block (passed to ``hitl_engine.EngineConfig``);
+not both. ``profile: <file>`` anywhere inside the engine parameters is loaded
+by the gateway (relative to this file) and handed to the engine as data.
+
 Example (see ``examples/gateway.demo.yaml`` for a complete file)::
 
     default_sensitivity: medium
@@ -32,6 +37,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
+from hitl_engine import ComponentConfig, ConfigError, EngineConfig
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 Sensitivity = Literal["low", "medium", "high", "critical"]
@@ -94,6 +100,15 @@ class DetectorConfig(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class PinningConfig(BaseModel):
+    """Tool-definition pinning (see ``app/gateway/downstream.py``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: Re-list downstream tools at most this often to detect changed definitions.
+    recheck_minutes: float = Field(default=5.0, gt=0)
+
+
 class AgentKeyConfig(BaseModel):
     """Binds an agent identity to a bearer key read from an environment variable."""
 
@@ -114,6 +129,13 @@ class GatewayConfig(BaseModel):
     #: Timeout for a single forwarded downstream call.
     call_timeout_seconds: float = Field(default=60.0, gt=0)
     detector: DetectorConfig = Field(default_factory=DetectorConfig)
+    #: hitl_engine configuration ({version, detector}); replaces ``detector:``.
+    engine: dict[str, Any] | None = None
+    #: Tenant of every conversation handled by this gateway (taint hashes are per tenant).
+    tenant_id: str = Field(default="default", pattern=_NAME_RE)
+    #: Version id of the taint key read from HITL_TAINT_KEY (stored with every hash).
+    taint_key_id: str = Field(default="v1", pattern=_NAME_RE)
+    pinning: PinningConfig = Field(default_factory=PinningConfig)
     #: If non-empty, every agent connection must present one of these keys.
     agents: list[AgentKeyConfig] = Field(default_factory=list)
     downstream: list[DownstreamServerConfig] = Field(min_length=1)
@@ -128,7 +150,20 @@ class GatewayConfig(BaseModel):
         agent_ids = [a.agent_id for a in self.agents]
         if len(agent_ids) != len(set(agent_ids)):
             raise ValueError(f"duplicate agent ids: {agent_ids}")
+        if self.engine is not None and "detector" in self.model_fields_set:
+            raise ValueError("set either `engine:` or `detector:`, not both")
+        if self.engine is not None:
+            try:
+                EngineConfig.from_dict(self.engine)
+            except ConfigError as exc:
+                raise ValueError(f"engine: {exc}") from None
         return self
+
+    def engine_config(self) -> EngineConfig:
+        """The engine configuration, from ``engine:`` or the legacy ``detector:`` block."""
+        if self.engine is not None:
+            return EngineConfig.from_dict(self.engine)
+        return EngineConfig(detector=ComponentConfig(self.detector.type, self.detector.params))
 
     @property
     def base_dir(self) -> Path:

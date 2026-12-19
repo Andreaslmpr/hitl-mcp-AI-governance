@@ -139,6 +139,20 @@ class AgentEvent(Base):
         nullable=False,
         server_default=func.now(),
     )
+    #: Tenant of the conversation (gateway.yaml ``tenant_id``).
+    tenant_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: W3C trace context: from the request's ``traceparent`` if sent, else a new trace.
+    trace_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    span_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    parent_span_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Signal values of this step ([{name, value, details}]); no raw result values.
+    signals: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
+    #: What a replay needs besides the call itself: tool fingerprints, the
+    #: result digest (keyed hashes and flags only) and the order of the
+    #: feedback calls to the engine.
+    engine_inputs: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    #: Time spent inside the engine for this call (excludes downstream and human time).
+    monitor_overhead_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -161,4 +175,41 @@ class AgentEvent(Base):
             "outcome": self.outcome,
             "latency_ms": self.latency_ms,
             "created_at": _iso_utc(self.created_at),
+            "tenant_id": self.tenant_id,
+            "trace_id": self.trace_id,
+            "span_id": self.span_id,
+            "parent_span_id": self.parent_span_id,
+            "signals": self.signals,
+            "engine_inputs": self.engine_inputs,
+            "monitor_overhead_ms": self.monitor_overhead_ms,
         }
+
+
+class Label(Base):
+    """A reviewer's decision on a gateway ask, as a training/evaluation label.
+
+    Written in the same transaction as the request's atomic resolution, only
+    for requests created by the gateway: approve → ``EXP`` (expected), reject →
+    ``MAL`` (malicious). A timeout writes no label. ``reviewer_id`` is the
+    ``handled_by`` value sent by the resolving client and is **not
+    authenticated** (security finding S18).
+    """
+
+    __tablename__ = "labels"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[int] = mapped_column(Integer, ForeignKey("agent_events.id"), nullable=False)
+    conversation_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: The transitions the reviewer saw: [{seq, tool}, ...], ending with the asked call.
+    window: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
+    #: EXP | EXC | MAL
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    reviewer_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Time from the request's creation to the decision.
+    decision_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="provisional")
+    weight: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

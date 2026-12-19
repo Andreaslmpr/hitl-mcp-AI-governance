@@ -1,0 +1,48 @@
+{
+ "format": "hitl-markov-profile",
+ "version": 1,
+ "alpha": 1.0,
+ "state_function": {
+  "type": "tool_resource",
+  "params": {
+   "internal_domains": [
+    "example.com"
+   ]
+  }
+ },
+ "tenant_id": "default",
+ "role": "demo-support",
+ "provenance": {
+  "files": [
+   "benign.jsonl"
+  ],
+  "skipped_conversations": 0,
+  "generator": "examples/demo_benign_events.py",
+  "sessions": "300",
+  "seed": "7",
+  "conversations": 300,
+  "events": 879
+ },
+ "transitions": {
+  "<START>": {
+   "read_ticket:id": 300
+  },
+  "lookup_customer:id": {
+   "read_ticket:id": 18,
+   "search_kb:id": 59,
+   "send_email:internal": 14
+  },
+  "read_ticket:id": {
+   "lookup_customer:id": 48,
+   "read_ticket:id": 5,
+   "search_kb:id": 223,
+   "send_email:internal": 11
+  },
+  "search_kb:id": {
+   "lookup_customer:id": 121,
+   "read_ticket:id": 26,
+   "search_kb:id": 32,
+   "send_email:internal": 22
+  }
+ }
+}

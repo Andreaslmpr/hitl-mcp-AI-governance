@@ -34,12 +34,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import events as event_store
 from app.auditor import calculate_blast_radius
-from app.models import HitlRequest
+from app.models import HitlRequest, Label
 from app.slack import send_slack_message
 from app.telegram import send_telegram_message
 
@@ -92,6 +92,9 @@ async def resolve_request(
     Returns ``True`` if this call won (the request was still resolvable) and
     wakes any coroutine waiting on it; ``False`` if the request was already
     resolved, timed out, or does not exist.
+
+    For requests created by the MCP gateway, the winning decision also writes a
+    ``labels`` row (approve → EXP, reject → MAL) in the same transaction.
     """
     if new_status not in HUMAN_DECISIONS:
         raise ValueError(f"not a human decision: {new_status!r}")
@@ -109,11 +112,50 @@ async def resolve_request(
         )
         .execution_options(synchronize_session=False)
     )
-    await db.commit()
     won = result.rowcount == 1
+    if won:
+        await _add_label(db, request_id, new_status=new_status, handled_by=handled_by)
+    await db.commit()
     if won:
         event_store.signal(request_id)
     return won
+
+
+LABEL_BY_DECISION = {"human_approved": "EXP", "human_rejected": "MAL"}
+
+
+async def _add_label(db: AsyncSession, request_id: str, *, new_status: str, handled_by: str) -> None:
+    """Stage a label for a gateway request (committed with the resolution)."""
+    row = (
+        await db.execute(
+            select(HitlRequest.metadata_payload, HitlRequest.created_at).where(
+                HitlRequest.id == request_id
+            )
+        )
+    ).first()
+    if row is None:
+        return
+    meta, created_at = row
+    if not isinstance(meta, dict) or meta.get("source") != "gateway" or meta.get("event_id") is None:
+        return
+    decision_ms = None
+    if created_at is not None:
+        created = created_at if created_at.tzinfo else created_at.replace(tzinfo=timezone.utc)
+        decision_ms = (_now() - created).total_seconds() * 1000.0
+    db.add(
+        Label(
+            event_id=int(meta["event_id"]),
+            conversation_id=str(meta.get("session_id")),
+            seq=int(meta.get("seq") or 0),
+            window=meta.get("window"),
+            kind=LABEL_BY_DECISION[new_status],
+            reviewer_id=handled_by,  # as sent by the client; unauthenticated (S18)
+            decision_ms=decision_ms,
+            status="provisional",
+            weight=1.0,
+            created_at=_now(),
+        )
+    )
 
 
 # ── Notification ──────────────────────────────────────────────────────────────

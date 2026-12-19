@@ -22,8 +22,13 @@ class EventLog:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
 
-    async def record_decision(self, event: ToolEvent, verdict: Verdict, detector: str) -> int:
-        """Insert the event at decision time; returns the row id."""
+    async def record_decision(
+        self, event: ToolEvent, verdict: Verdict, detector: str, **extra: Any
+    ) -> int:
+        """Insert the event at decision time; returns the row id.
+
+        ``extra`` sets further columns (tenant_id, trace ids, signals).
+        """
         async with self._session_factory() as db:
             row = AgentEvent(
                 session_id=event.conversation_id,  # column name kept
@@ -41,6 +46,7 @@ class EventLog:
                 decision=verdict.decision.value,
                 reason=(verdict.reason or "")[:MAX_REASON_CHARS] or None,
                 created_at=event.timestamp,
+                **extra,
             )
             db.add(row)
             await db.commit()

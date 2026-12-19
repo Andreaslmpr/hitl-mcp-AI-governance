@@ -1,0 +1,72 @@
+# HITL gateway — thesis detector (CUSUM) on the demo tools.
+#
+# Same downstream server as gateway.demo.yaml, but the decision engine is the
+# thesis detector: Markov profile + arguments + taint + tool pinning signals,
+# a weighted per-step score z_t, CUSUM accumulation per conversation and a
+# three-tier policy with floors. All numbers below are UNCALIBRATED defaults.
+#
+#   export HITL_TAINT_KEY=<random secret>     # HMAC key of the taint signal
+#   GATEWAY_CONFIG=examples/gateway.cusum.yaml HITL_API_KEY=<reviewer key> \
+#     python -m uvicorn app.main:app --host 127.0.0.1 --port 9090
+#   python examples/demo_agent.py --scenario all
+#
+# The profile was built from 300 seeded benign demo-agent conversations
+# (see examples/demo_benign_events.py for the two commands).
+
+default_sensitivity: medium
+recent_steps: 5
+call_timeout_seconds: 60
+tenant_id: default
+taint_key_id: v1          # version id stored with every taint hash
+
+pinning:
+  recheck_minutes: 5      # re-list downstream tools at most this often
+
+engine:
+  version: 1
+  detector:
+    type: cusum
+    params:
+      signals:
+        - type: markov
+          params:
+            profile: profiles/demo_profile.json     # loaded by the gateway
+        - type: arguments
+          params:
+            volume_limits: {lookup_customer: 10, search_kb: 10}
+            internal_domains: [example.com]
+            external_score: 1.0
+        - type: taint
+          params:
+            key: taint                              # from HITL_TAINT_KEY
+            sinks:
+              send_email: {recipients: [to, cc, bcc], content: [subject, body]}
+            untrusted_sources: [read_ticket]        # ticket text comes from outside
+            sensitive_fields: [email, name]
+            trusted_destinations: [example.com]     # the demo company's own domain
+        - type: tool_pinning
+      score:
+        signal_weights: {markov: 1.0, arguments: 1.0, taint: 4.0, tool_pinning: 4.0}
+        sensitivity_weights: {low: 0.5, medium: 1.0, high: 1.5, critical: 2.0}
+      accumulator:
+        type: cusum
+        params: {k: 0.5, k_after: 0.1, after_steps: 3, partial_lambda: 0.5}
+      policy:
+        type: three_tier
+        params: {h0: 4.0, h1: 8.0, critical_floor: true, taint_floor: true,
+                 block_rest_after_h1: true}
+      explainer: {type: signals, params: {top_steps: 3}}
+      reset_on_approval: full
+
+downstream:
+  - name: demo
+    transport: stdio
+    command: "{python}"
+    args: ["demo_tools_server.py"]
+    default_sensitivity: medium
+    tools:
+      read_ticket:     {sensitivity: low,      target_arg: ticket_id}
+      search_kb:       {sensitivity: low,      target_arg: query, volume_arg: limit}
+      lookup_customer: {sensitivity: medium,   target_arg: customer_id, volume_arg: limit}
+      send_email:      {sensitivity: high,     target_arg: to}
+      delete_record:   {sensitivity: critical, target_arg: record_id}
