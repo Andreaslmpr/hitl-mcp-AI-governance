@@ -32,7 +32,10 @@ PROFILE = MarkovProfile(
 
 def test_registry() -> None:
     assert set(SIGNALS.names()) == {"markov", "arguments", "taint", "tool_pinning"}
-    taint = TaintSignal(Secret("k1", b"secret"), sink_tools=["send_email"])
+    taint = TaintSignal(
+        Secret("k1", b"secret"),
+        sinks={"send_email": {"recipients": ["to", "cc", "bcc"], "content": ["subject", "body"]}},
+    )
     for sig in (MarkovSignal(PROFILE), ArgumentsSignal(), taint, ToolPinningSignal()):
         assert isinstance(sig, Signal)
     assert isinstance(taint, ResultObserver)

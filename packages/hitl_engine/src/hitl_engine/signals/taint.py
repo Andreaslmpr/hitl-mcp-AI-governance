@@ -7,10 +7,19 @@ Two halves:
   and (b) substrings matching the built-in DLP patterns (e-mail, card number
   with Luhn check, IBAN, API-key-like token). Results of tools declared
   ``untrusted_sources`` mark the conversation ``untrusted_seen``.
-* :meth:`TaintSignal.compute` runs on calls of ``sink_tools``. If an argument
-  value, or a DLP match inside one, hashes to a value in the conversation's set
-  **and** the destination (the observed target) is not trusted, the signal
-  fires.
+* :meth:`TaintSignal.compute` runs on calls of the outbound tools declared in
+  ``sinks``. Each sink declares its **recipient** arguments (``to``, ``cc``,
+  ``url``, ...) and its **content** arguments (``body``, ``subject``,
+  ``data``, ...). Recipients are used only to decide whether the destination
+  is trusted; they never count as a leak (replying to a customer at an address
+  just looked up is normal). The signal fires when a content argument's value,
+  or a DLP match inside it, hashes to a value in the conversation's set **and**
+  the destination is not trusted. Arguments declared as neither are treated
+  as content (fail closed: an undeclared field cannot hide a leak).
+
+A destination is trusted only if every recipient value has a domain (e-mail
+address or URL) in ``trusted_destinations``; no recipient, or one without a
+domain, is untrusted.
 
 Hash: ``HMAC-SHA256(key, tenant_id ‖ 0x1F ‖ kind-normalised value)``, stored as
 ``"<key_id>:<hex>"``. The key is a :class:`~hitl_engine.config.Secret` passed
@@ -24,6 +33,7 @@ import hashlib
 import hmac
 import json
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from hitl_engine import _check
@@ -72,13 +82,45 @@ def _result_values(result: ToolResult) -> list[tuple[str | None, Any]]:
     return values
 
 
+@dataclass(frozen=True)
+class Sink:
+    """An outbound tool: which arguments name the recipient, which carry content."""
+
+    recipients: frozenset[str]
+    content: frozenset[str]
+
+
+def _parse_sinks(value: Any, where: str) -> dict[str, Sink]:
+    if not isinstance(value, Mapping) or not value:
+        raise ConfigError(f"{where}: expected a non-empty mapping of outbound tool -> arguments")
+    sinks: dict[str, Sink] = {}
+    for tool, spec in value.items():
+        at = f"{where}.{tool}"
+        if not isinstance(tool, str) or not tool:
+            raise ConfigError(f"{where}: tool names must be non-empty strings")
+        if not isinstance(spec, Mapping):
+            raise ConfigError(f"{at}: expected {{recipients: [...], content: [...]}}")
+        unknown = set(spec) - {"recipients", "content"}
+        if unknown:
+            raise ConfigError(f"{at}: unknown key(s) {sorted(unknown)}")
+        recipients = _check.names(spec.get("recipients"), f"{at}.recipients")
+        content = _check.names(spec.get("content"), f"{at}.content")
+        if not recipients:
+            raise ConfigError(f"{at}.recipients: at least one recipient argument is required")
+        overlap = recipients & content
+        if overlap:
+            raise ConfigError(f"{at}: {sorted(overlap)} declared as both recipient and content")
+        sinks[tool] = Sink(recipients, content)
+    return sinks
+
+
 class TaintSignal:
     name: ClassVar[str] = "taint"
 
     def __init__(
         self,
         key: Secret,
-        sink_tools: Iterable[str],
+        sinks: Mapping[str, Any],
         untrusted_sources: Iterable[str] | None = None,
         sensitive_fields: Iterable[str] | None = None,
         trusted_destinations: Iterable[str] | None = None,
@@ -88,9 +130,7 @@ class TaintSignal:
     ) -> None:
         where = "signal taint"
         self._key = key
-        self.sink_tools = _check.names(sink_tools, f"{where}.sink_tools")
-        if not self.sink_tools:
-            raise ConfigError(f"{where}.sink_tools: at least one outbound tool is required")
+        self.sinks = _parse_sinks(sinks, f"{where}.sinks")
         self.untrusted_sources = _check.names(untrusted_sources, f"{where}.untrusted_sources")
         self.sensitive_fields = frozenset(
             f.lower() for f in _check.names(sensitive_fields, f"{where}.sensitive_fields")
@@ -173,22 +213,44 @@ class TaintSignal:
 
     # ── Calls ───────────────────────────────────────────────────────────────
 
+    def destination(self, sink: Sink, arguments: Mapping[str, Any]) -> tuple[bool, list[str]]:
+        """``(trusted, domains)`` of the call's recipients."""
+        domains: list[str] = []
+        trusted = True
+        seen_any = False
+        for name in sorted(sink.recipients):
+            for _, value in _leaves(arguments.get(name), name):
+                for part in str(value).split(","):
+                    if not part.strip():
+                        continue
+                    seen_any = True
+                    domain = target_domain(part)
+                    if domain is None:
+                        trusted = False
+                        domains.append("unknown")
+                    else:
+                        domains.append(domain)
+                        trusted = trusted and domain_in(domain, self.trusted_destinations)
+        return trusted and seen_any, sorted(set(domains)) or ["unknown"]
+
     def compute(self, event: ToolEvent, state: StateHandle) -> SignalValue:
         mine = state.conversation.get(self.name) or {}
         untrusted_seen = bool(mine.get("untrusted_seen", False))
         details: dict[str, Any] = {"untrusted_seen": untrusted_seen}
-        if event.tool_name not in self.sink_tools:
+        sink = self.sinks.get(event.tool_name)
+        if sink is None:
             return SignalValue(self.name, 0.0, details)
-        domain = target_domain(event.target)
-        trusted = domain is not None and domain_in(domain, self.trusted_destinations)
+        arguments = dict(event.arguments)
+        trusted, domains = self.destination(sink, arguments)
         details["destination_trusted"] = trusted
         hashes: Mapping[str, Any] = mine.get("hashes") or {}
         if trusted or not hashes:
             return SignalValue(self.name, 0.0, details)
+        content = {k: v for k, v in arguments.items() if k not in sink.recipients}
         tenant = state.scope.tenant_id
         path: list[dict[str, Any]] = []
         seen: set[str] = set()
-        for kind, value in self._candidates(_leaves(dict(event.arguments)), sensitive_only=False):
+        for kind, value in self._candidates(_leaves(content), sensitive_only=False):
             digest = self.digest(tenant, value)
             source = hashes.get(digest)
             if source is not None and digest not in seen:
@@ -201,7 +263,7 @@ class TaintSignal:
                         "matched_as": kind,
                         "sent_by": event.tool_name,
                         "sent_at_seq": event.seq,
-                        "destination": domain or "unknown",
+                        "destination": ",".join(domains),
                     }
                 )
         if not path:

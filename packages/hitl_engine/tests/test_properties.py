@@ -72,7 +72,7 @@ def _run(calls: list[tuple[str, str | None, int | None, str]]) -> list[tuple[str
     """A full signals → score → cusum → policy pipeline over *calls*."""
     taint = TaintSignal(
         Secret("k", b"key"),
-        sink_tools=["send_email"],
+        sinks={"send_email": {"recipients": ["to", "cc", "bcc"], "content": ["subject", "body"]}},
         untrusted_sources=["read_ticket"],
         sensitive_fields=["email"],
     )
