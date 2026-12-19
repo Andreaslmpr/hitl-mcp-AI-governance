@@ -104,3 +104,38 @@ class EngineConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return {"version": self.version, "detector": self.detector.to_dict()}
+
+
+@dataclass(frozen=True)
+class Secret:
+    """A secret handed to the engine by the host (e.g. the taint HMAC key).
+
+    The engine never reads environment variables; the host does and passes
+    secrets through :class:`BuildContext`. ``key_id`` identifies the key
+    version so that derived data (hashes) can be tied to it. The value is
+    never shown in ``repr``.
+    """
+
+    key_id: str
+    value: bytes = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not self.key_id:
+            raise ConfigError("secret: key_id must not be empty")
+        if not isinstance(self.value, bytes) or not self.value:
+            raise ConfigError(f"secret {self.key_id!r}: value must be non-empty bytes")
+
+
+@dataclass(frozen=True)
+class BuildContext:
+    """What components may need at build time besides their own ``params``."""
+
+    secrets: Mapping[str, Secret] = field(default_factory=lambda: _frozen({}))
+
+    def secret(self, name: str) -> Secret:
+        try:
+            return self.secrets[name]
+        except KeyError:
+            raise ConfigError(
+                f"secret {name!r} is required by the configuration but was not provided"
+            ) from None

@@ -20,9 +20,11 @@ from __future__ import annotations
 
 from hitl_engine.config import (
     CONFIG_VERSION,
+    BuildContext,
     ComponentConfig,
     ConfigError,
     EngineConfig,
+    Secret,
 )
 from hitl_engine.detectors import Detector, available_detectors, build_detector
 from hitl_engine.engine import Engine, EngineConversation, ErrorHook
@@ -40,7 +42,9 @@ from hitl_engine.state import (
 from hitl_engine.types import (
     SENSITIVITY_LEVELS,
     Decision,
+    Explanation,
     Outcome,
+    SignalValue,
     ToolEvent,
     ToolResult,
     Verdict,
@@ -52,6 +56,7 @@ __all__ = [
     "CONFIG_VERSION",
     "DEFAULT_TENANT",
     "SENSITIVITY_LEVELS",
+    "BuildContext",
     "ComponentConfig",
     "ConfigError",
     "Decision",
@@ -60,10 +65,13 @@ __all__ = [
     "EngineConfig",
     "EngineConversation",
     "ErrorHook",
+    "Explanation",
     "InMemoryStateStore",
     "Outcome",
     "Registry",
     "Scope",
+    "Secret",
+    "SignalValue",
     "StateHandle",
     "StateKey",
     "StateKind",

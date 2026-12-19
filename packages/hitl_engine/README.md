@@ -95,7 +95,7 @@ There are two audiences, and each has its own entry point:
 
 | Who | Import from | What |
 |---|---|---|
-| A **host** (gateway, replay tool) | `hitl_engine` | `Engine`, `EngineConversation`, `EngineConfig`, `ComponentConfig`, `ConfigError`, `ToolEvent`, `ToolResult`, `Verdict`, `Decision`, `Outcome`, `Scope`, `StateStore`, `InMemoryStateStore`, `StateHandle`, `StateKey`, `Registry`, `Detector`, `build_detector`, `three_tier`, … |
+| A **host** (gateway, replay tool) | `hitl_engine` | `Engine`, `EngineConversation`, `EngineConfig`, `ComponentConfig`, `ConfigError`, `ToolEvent`, `ToolResult`, `Verdict`, `SignalValue`, `Explanation`, `Secret`, `BuildContext`, `Decision`, `Outcome`, `Scope`, `StateStore`, `InMemoryStateStore`, `StateHandle`, `StateKey`, `Registry`, `Detector`, `build_detector`, `three_tier`, … |
 | A **component author** | the category's subpackage | its interface and its registry, e.g. `hitl_engine.signals.Signal` and `hitl_engine.signals.SIGNALS` |
 
 The exact lists are the `__all__` of `hitl_engine/__init__.py` and of each

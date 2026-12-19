@@ -6,9 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import ClassVar, Protocol, runtime_checkable
 
-from hitl_engine.signals.base import SignalValue
 from hitl_engine.state import StateHandle
-from hitl_engine.types import Decision, ToolEvent
+from hitl_engine.types import Decision, SignalValue, ToolEvent
 
 
 @dataclass(frozen=True)
@@ -19,13 +18,26 @@ class Thresholds:
     h1: float
 
 
+@dataclass(frozen=True)
+class PolicyResult:
+    """A policy's decision, with what led to it (for the explanation).
+
+    ``base`` is the decision from the thresholds alone; ``floors`` names the
+    floors that raised it; ``latched`` is true when the conversation is
+    blocked for good because ``g`` reached ``h1`` earlier.
+    """
+
+    decision: Decision
+    base: Decision
+    floors: tuple[str, ...] = ()
+    latched: bool = False
+
+
 @runtime_checkable
 class Policy(Protocol):
     """Turns the accumulated statistic ``g`` into allow / ask / block.
 
-    Planned implementations: the three-tier rule with a fixed floor for
-    critical tools and a floor for tainted flows. Floors may only raise a
-    decision, never lower it.
+    Floors may only raise a decision, never lower it.
     """
 
     name: ClassVar[str]
@@ -36,6 +48,6 @@ class Policy(Protocol):
         event: ToolEvent,
         signals: Sequence[SignalValue],
         state: StateHandle,
-    ) -> Decision:
+    ) -> PolicyResult:
         """Return the decision for *event*, given ``g`` and this step's signal values."""
         ...

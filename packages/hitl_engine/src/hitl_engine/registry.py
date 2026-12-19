@@ -11,7 +11,9 @@ A registered class exposes its registry name as a ``name`` class attribute.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, TypeVar, cast
+
+from hitl_engine.config import BuildContext
 
 T = TypeVar("T")
 
@@ -51,6 +53,24 @@ class Registry(Generic[T]):
     def create(self, name: str, params: Mapping[str, Any] | None = None) -> T:
         """Instantiate the class registered under *name* with ``params`` as keyword arguments."""
         return self.get(name)(**dict(params or {}))
+
+    def build(
+        self,
+        name: str,
+        params: Mapping[str, Any] | None = None,
+        context: BuildContext | None = None,
+    ) -> T:
+        """Instantiate a component from config.
+
+        If the class defines ``from_config(params, context)``, that is used
+        (for components that need secrets or nested components); otherwise
+        the class is called with ``params`` as keyword arguments.
+        """
+        cls = self.get(name)
+        factory = getattr(cls, "from_config", None)
+        if factory is not None:
+            return cast(T, factory(dict(params or {}), context or BuildContext()))
+        return cls(**dict(params or {}))
 
     def names(self) -> list[str]:
         return sorted(self._classes)

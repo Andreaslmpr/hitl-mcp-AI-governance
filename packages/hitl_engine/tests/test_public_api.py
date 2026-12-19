@@ -18,20 +18,40 @@ import hitl_engine
 from hitl_engine import Registry
 
 HOST_API = {
-    "CONFIG_VERSION", "DEFAULT_TENANT", "SENSITIVITY_LEVELS", "ComponentConfig",
+    "CONFIG_VERSION", "DEFAULT_TENANT", "SENSITIVITY_LEVELS", "BuildContext", "ComponentConfig",
     "ConfigError", "Decision", "Detector", "Engine", "EngineConfig", "EngineConversation",
-    "ErrorHook", "InMemoryStateStore", "Outcome", "Registry", "Scope", "StateHandle",
-    "StateKey", "StateKind", "StateStore", "ToolEvent", "ToolResult",
+    "ErrorHook", "Explanation", "InMemoryStateStore", "Outcome", "Registry", "Scope", "Secret",
+    "SignalValue", "StateHandle", "StateKey", "StateKind", "StateStore", "ToolEvent", "ToolResult",
     "UnknownComponentError", "Verdict", "__version__", "available_detectors",
     "build_detector", "three_tier",
 }  # fmt: skip
 
 #: subpackage → (registries, interfaces, other exports)
 CATEGORIES: dict[str, tuple[set[str], set[str], set[str]]] = {
-    "signals": ({"SIGNALS"}, {"Signal"}, {"SignalValue"}),
-    "profile": ({"PROFILES"}, {"Profile"}, set()),
-    "accumulators": ({"ACCUMULATORS"}, {"Accumulator"}, set()),
-    "policy": ({"POLICIES"}, {"Policy"}, {"Thresholds", "three_tier"}),
+    "signals": (
+        {"SIGNALS"},
+        {"Signal", "ResultObserver"},
+        {
+            "SignalValue",
+            "ArgumentsSignal",
+            "MarkovSignal",
+            "TaintSignal",
+            "ToolPinningSignal",
+            "WeightedScore",
+            "tool_fingerprint",
+        },
+    ),
+    "profile": (
+        {"PROFILES", "STATE_FUNCTIONS"},
+        {"Profile", "StateFunction"},
+        {"START", "UNK", "MarkovProfile", "ToolResourceState", "ToolState", "build_markov_profile"},
+    ),
+    "accumulators": ({"ACCUMULATORS"}, {"Accumulator"}, {"RESET_MODES", "Cusum"}),
+    "policy": (
+        {"POLICIES"},
+        {"Policy"},
+        {"PolicyResult", "Thresholds", "ThreeTierPolicy", "three_tier"},
+    ),
     "detectors": (
         {"DETECTORS"},
         set(),
@@ -43,7 +63,7 @@ CATEGORIES: dict[str, tuple[set[str], set[str], set[str]]] = {
         {"LabelPolicy", "RetrainDecider", "ProfileUpdater"},
         {"Label", "LabelKind"},
     ),
-    "explain": ({"EXPLAINERS"}, {"Explainer"}, {"Explanation"}),
+    "explain": ({"EXPLAINERS"}, {"Explainer"}, {"Explanation", "SignalExplainer"}),
 }
 EMPTY_PACKAGES = ("replay", "metrics", "integrations")
 
